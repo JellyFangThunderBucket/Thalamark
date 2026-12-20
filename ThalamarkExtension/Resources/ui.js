@@ -62,11 +62,18 @@ globalThis.ThalamarkUI = (() => {
     const list = element("ul");
     const edits = new Map();
     const deletions = new Set();
+    const selected = new Map();
+    const searchCache = new WeakMap();
+    const exports = [];
+    const pageSize = 50;
     let data;
     let query;
     let scope;
     let archiveMatch;
-    let exportField;
+    let visibleCount = pageSize;
+    let bulk;
+    let bulkCount;
+    let more;
     let captureControls;
     let siteControls;
     let archiveSetup;
@@ -140,6 +147,7 @@ globalThis.ThalamarkUI = (() => {
       try {
         await request("ui.delete", {url: record.url, id: record.id});
         edits.delete(record.id);
+        selected.delete(record.id);
         if (disposed) return;
         revision++;
         data.records = data.records.filter(entry => entry.id !== record.id);
@@ -158,36 +166,197 @@ globalThis.ThalamarkUI = (() => {
       }
     }
 
+    function markSelect(value = "aqua", unchanged = false) {
+      const field = element("select");
+      field.setAttribute("aria-label", "Mark");
+      const choices = Object.entries(A.marks);
+      if (unchanged) choices.unshift(["", "Keep current marks"]);
+      for (const [id, name] of choices) {
+        const option = element("option", name);
+        option.value = id;
+        field.append(option);
+      }
+      field.value = value;
+      return field;
+    }
+
+    function tagsInput(value = []) {
+      const field = input("text", A.tagLimit * (A.tagLength + 2));
+      field.value = value.join(", ");
+      return field;
+    }
+
+    function tagsFrom(field) {
+      const tags = A.normalizeTags(field.value.split(",").map(tag => tag.trim()).filter(Boolean));
+      if (!tags) throw new Error("Use up to " + A.tagLimit + " tags of " + A.tagLength + " characters each.");
+      return tags;
+    }
+
+    function updateBulkCount() {
+      if (bulkCount) bulkCount.textContent = selected.size + " selected";
+    }
+
+    function exportBox(title, makeText, kind) {
+      const box = element("details");
+      const field = element("textarea");
+      field.readOnly = true;
+      field.rows = 5;
+      const update = () => { field.value = box.open && data ? makeText(data.records) : ""; };
+      box.addEventListener("toggle", update);
+      exports.push(update);
+      box.append(element("summary", title),
+        element("p", "Exports contain all annotations in plaintext."),
+        label("Copyable " + kind, field), button("Copy " + kind, () => {
+          update();
+          field.focus();
+          field.select();
+          const fallback = () => { report.textContent = "Use Safari’s selection menu to copy the export."; };
+          if (!navigator.clipboard?.writeText) return fallback();
+          navigator.clipboard.writeText(field.value).then(() => { report.textContent = "Export copied."; }, fallback);
+        }));
+      return box;
+    }
+
+    function bulkControls() {
+      const box = element("details");
+      bulkCount = status();
+      const mark = markSelect("", true);
+      const tags = tagsInput();
+      const replace = input("checkbox");
+      const remove = element("details");
+      async function apply(removeSelected) {
+        if (!selected.size) throw new Error("Select annotations first.");
+        const patch = {};
+        if (!removeSelected) {
+          if (mark.value) patch.mark = mark.value;
+          if (replace.checked) patch.tags = tagsFrom(tags);
+          if (!Object.keys(patch).length) throw new Error("Choose a mark or select Replace tags.");
+        }
+        const entries = [...selected].map(([id, url]) => ({id, url}));
+        const {changed} = await request("ui.bulk", {entries, patch, remove: removeSelected});
+        if (disposed) return;
+        const affected = new Set(changed.map(entry => entry.id));
+        if (removeSelected) {
+          revision++;
+          data.records = data.records.filter(record => !affected.has(record.id));
+          for (const id of affected) edits.delete(id);
+        }
+        selected.clear();
+        remove.open = false;
+        drawList();
+        if (!removeSelected) await refresh();
+        return affected.size + (removeSelected ? " deleted." : " updated.");
+      }
+      remove.append(element("summary", "Delete selected"),
+        button("Confirm bulk deletion", () => act(() => apply(true)), "important"),
+        button("Cancel", () => { remove.open = false; }));
+      box.append(element("summary", "Bulk actions"), bulkCount, label("Mark", mark),
+        label("Replace tags", replace), label("New tags, separated by commas", tags),
+        button("Apply to selected", () => act(() => apply(false))), remove);
+      box.addEventListener("toggle", () => {
+        if (!box.open) {
+          selected.clear();
+          remove.open = false;
+        }
+        if (data) drawList();
+      });
+      return box;
+    }
+
     function drawList() {
-      if (exportField) exportField.value = JSON.stringify({schemaVersion: A.version, annotations: data.records}, null, 2);
+      for (const update of exports) update();
       if (captureControls) captureControls.hidden = !data.enabled || !data.url;
       if (scope) {
         scope.options[0].disabled = !data.url;
         if (!data.url) scope.value = "all";
       }
+      const open = new Set([...list.querySelectorAll("details.annotation-edit[open]")].map(node => node.closest("li").dataset.annotation));
+      const focus = document.activeElement;
+      const focusedID = list.contains(focus) ? focus.closest("[data-annotation]")?.dataset.annotation : undefined;
+      const focusField = focusedID ? focus.dataset.field : undefined;
       list.replaceChildren();
-      const value = query?.value ?? "";
+      const terms = A.terms(query?.value ?? "");
       const records = data.records.filter(record => (panel === "search" || scope?.value === "all" || record.url === data.url) &&
-        A.matches(record, value));
+        (!terms.length || terms.every(term => {
+          if (!searchCache.has(record)) searchCache.set(record, A.searchText(record));
+          return searchCache.get(record).includes(term);
+        })));
+      const available = new Set(data.records.map(record => record.id));
+      for (const id of selected.keys()) if (!available.has(id)) selected.delete(id);
+      updateBulkCount();
+      more.hidden = records.length <= visibleCount;
       if (!records.length) list.append(element("li", "No matching annotations."));
-      for (const record of records) {
+      for (const record of records.slice(0, visibleCount)) {
         const item = element("li");
+        item.dataset.annotation = record.id;
+        item.tabIndex = -1;
+        const quote = element("blockquote", record.anchor.exact);
+        quote.dataset.mark = record.mark ?? "aqua";
+        const details = [A.marks[quote.dataset.mark] + " mark", ...(record.tags ?? [])];
+        if (bulk.open) {
+          const checkbox = input("checkbox");
+          checkbox.checked = selected.has(record.id);
+          checkbox.dataset.field = "selection";
+          checkbox.setAttribute("aria-label", "Select annotation: " + record.anchor.exact.slice(0, 80));
+          checkbox.addEventListener("change", () => {
+            if (!checkbox.checked) selected.delete(record.id);
+            else if (selected.size < A.bulkLimit) selected.set(record.id, record.url);
+            else {
+              checkbox.checked = false;
+              report.textContent = "Select up to " + A.bulkLimit + " annotations at a time.";
+            }
+            updateBulkCount();
+          });
+          item.append(label("Select", checkbox));
+        }
         item.append(element("strong", record.title || record.url), element("div", record.url),
-          element("blockquote", record.anchor.exact));
+          quote, element("p", details.join(" · ")));
         if (record.url === data.url && data.enabled && Object.hasOwn(data.resolved, record.id)) {
           item.append(element("p", data.resolved[record.id] ? "Attached on this page" : "Unresolved on this page"));
         }
+        if (record.note) {
+          const preview = element("div");
+          preview.className = "markdown-note";
+          preview.append(NoteMarkdown.render(document, record.note));
+          item.append(preview);
+        }
+        const edit = element("details");
+        edit.className = "annotation-edit";
+        edit.open = open.has(record.id);
+        const draft = edits.get(record.id) ?? {};
+        const remember = (key, value) => edits.set(record.id, {...edits.get(record.id), [key]: value});
         const note = element("textarea");
         note.maxLength = A.noteLimit;
         note.rows = 2;
-        note.value = edits.get(record.id) ?? record.note;
-        note.addEventListener("input", () => edits.set(record.id, note.value));
-        item.append(label("Note", note), button("Save note", () => act(async () => {
-          await request("ui.note", {url: record.url, id: record.id, note: note.value});
+        note.value = draft.note ?? record.note;
+        note.dataset.field = "note";
+        note.addEventListener("input", () => remember("note", note.value));
+        const tags = tagsInput(record.tags);
+        tags.dataset.field = "tags";
+        if (draft.tags !== undefined) tags.value = draft.tags;
+        tags.addEventListener("input", () => remember("tags", tags.value));
+        const mark = markSelect(draft.mark ?? record.mark);
+        mark.dataset.field = "mark";
+        mark.addEventListener("change", () => remember("mark", mark.value));
+        const save = button("Save note", () => act(async () => {
+          const patch = {...edits.get(record.id)};
+          if (patch.tags !== undefined) patch.tags = tagsFrom(tags);
+          if (Object.keys(patch).length) await request("ui.note", {url: record.url, id: record.id, patch});
           edits.delete(record.id);
           await refresh();
-          return "Note saved.";
-        })));
+          return "Annotation saved.";
+        }));
+        save.dataset.field = "save";
+        edit.append(element("summary", "Edit annotation"), label("Note", note),
+          label("Tags, separated by commas", tags), label("Mark", mark), save);
+        if (panel === "annotations" && record.url === data.url && data.enabled) {
+          edit.append(button("Reattach to current selection", () => act(async () => {
+            await request("ui.reattach", {url: record.url, id: record.id});
+            await refresh();
+            return "Annotation reattached.";
+          })));
+        }
+        item.append(edit);
         const confirm = element("details");
         const feedback = status();
         const remove = button("Confirm deletion", (_, control) => confirmDelete(record, control, feedback), "important");
@@ -196,7 +365,15 @@ globalThis.ThalamarkUI = (() => {
           button("Cancel", () => { confirm.open = false; }));
         item.append(confirm);
         list.append(item);
+        if (focusedID === record.id) {
+          const target = [...item.querySelectorAll("[data-field]")].find(node => node.dataset.field === focusField);
+          (target ?? item).focus({preventScroll: true});
+          if (target?.tagName === "TEXTAREA" || (target?.tagName === "INPUT" && target.type === "text")) {
+            target.setSelectionRange(focus.selectionStart, focus.selectionEnd);
+          }
+        }
       }
+      if (focusedID && !list.contains(document.activeElement)) list.focus({preventScroll: true});
     }
 
     function drawSite() {
@@ -255,22 +432,39 @@ globalThis.ThalamarkUI = (() => {
       archiveSetup.append(form);
     }
 
+    if (panel === "annotations" || panel === "search") {
+      list.tabIndex = -1;
+      bulk = bulkControls();
+      more = button("Show more annotations", () => {
+        visibleCount += pageSize;
+        drawList();
+        list.children[visibleCount - pageSize]?.focus({preventScroll: false});
+      });
+      more.hidden = true;
+    }
+
     if (panel === "annotations") {
       captureControls = element("div");
       captureControls.hidden = true;
       const note = element("textarea");
       note.maxLength = A.noteLimit;
       note.rows = 2;
+      const tags = tagsInput();
+      const mark = markSelect();
+      const style = element("details");
+      style.append(element("summary", "Tags and mark"), label("Tags, separated by commas", tags), label("Mark", mark));
       function create(text) {
         return act(async () => {
-          await request("ui.create", {note: text});
+          const patch = {note: text, tags: tagsFrom(tags), mark: mark.value};
+          await request("ui.create", {patch});
           note.value = "";
+          tags.value = "";
           await refresh();
           return "Highlight saved.";
         });
       }
       captureControls.append(button("Highlight selection", () => create(""), "primary"),
-        label("New note", note), button("Save highlight and note", () => create(note.value), "primary"));
+        label("New note", note), style, button("Save highlight and note", () => create(note.value), "primary"));
       controls.append(captureControls);
       scope = element("select");
       for (const [value, text] of [["page", "Page annotations"], ["all", "All annotations"]]) {
@@ -278,32 +472,21 @@ globalThis.ThalamarkUI = (() => {
         option.value = value;
         scope.append(option);
       }
-      scope.addEventListener("change", () => { if (data) drawList(); });
-      controls.append(label("Show", scope), list);
-      const exportBox = element("details");
-      exportField = element("textarea");
-      exportField.readOnly = true;
-      exportField.rows = 5;
-      exportBox.append(element("summary", "Export JSON"),
-        element("p", "This plaintext export includes URLs, highlights, and notes."),
-        label("Copyable JSON", exportField), button("Copy JSON", () => {
-          exportField.focus();
-          exportField.select();
-          // Keep the clipboard call in the user gesture for Safari.
-          if (!navigator.clipboard?.writeText) {
-            report.textContent = "Use Safari’s selection menu to copy the JSON.";
-            return;
-          }
-          navigator.clipboard.writeText(exportField.value).then(
-            () => { report.textContent = "Plaintext JSON copied."; },
-            () => { report.textContent = "Use Safari’s selection menu to copy the JSON."; });
-        }));
-      controls.append(exportBox);
+      scope.addEventListener("change", () => {
+        selected.clear();
+        visibleCount = pageSize;
+        if (data) drawList();
+      });
+      controls.append(label("Show", scope), bulk, list, more,
+        exportBox("Export JSON", records => JSON.stringify({schemaVersion: A.version, annotations: records}, null, 2), "JSON"),
+        exportBox("Export plain text", A.exportText, "plain text"));
     } else if (panel === "search") {
       query = input("search", 1024);
       query.autocomplete = "off";
       query.spellcheck = false;
       query.addEventListener("input", () => {
+        selected.clear();
+        visibleCount = pageSize;
         if (data) drawList();
         findArchive();
       });
@@ -315,11 +498,15 @@ globalThis.ThalamarkUI = (() => {
       });
       archiveMatch = element("div");
       archiveMatch.hidden = true;
-      controls.append(label("Search annotations", query), archiveMatch, list);
+      controls.append(label("Search annotations", query), archiveMatch, bulk, list, more);
     } else {
       siteControls = element("div");
       archiveSetup = element("div");
-      controls.append(siteControls, archiveSetup);
+      const privacy = element("details");
+      privacy.append(element("summary", "Privacy and storage"),
+        element("p", "Annotations and bookmarks live in this Safari profile. Anyone with access to the profile can read them. Copies and exports are plaintext."),
+        element("p", "Thalamark uses no accounts, sync, or telemetry. Access to Safari and the device is part of your privacy boundary."));
+      controls.append(siteControls, archiveSetup, privacy);
     }
 
     function watch(changes, area) {

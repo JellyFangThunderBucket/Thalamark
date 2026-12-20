@@ -71,34 +71,40 @@ globalThis.Anchors = (() => {
     };
   }
 
-  function resolve(text, anchor) {
-    if (!validAnchor(anchor)) return null;
-    const {exact, prefix, suffix, start} = anchor;
-    const atSavedPosition = text.startsWith(exact, start);
+  const maxCandidates = 1000;
+  const shortQuote = 16;
+  const partialContext = 16;
+
+  function contextScore(expected, actual, before) {
+    if (!expected) return 0;
+    if (expected === actual) return 2;
+    const length = Math.min(expected.length, actual.length);
+    let matching = 0;
+    while (matching < length && (before ?
+      expected.at(-1 - matching) === actual.at(-1 - matching) : expected[matching] === actual[matching])) matching++;
+    if (matching < partialContext) return 0;
+    const fragment = before ? expected.slice(-matching) : expected.slice(0, matching);
+    return /[\p{L}\p{N}]/u.test(fragment) ? 1 : 0;
+  }
+
+  function bestMatch(text, {exact, prefix, suffix}, first, savedPosition, minimumWithoutContext) {
     const hits = [];
-    for (let found = text.indexOf(exact); found !== -1; found = text.indexOf(exact, found + 1)) {
+    for (let found = first; found !== -1; found = text.indexOf(exact, found + 1)) {
       hits.push(found);
-      if (hits.length > 1000) return null;
-    }
-    if (hits.length === 0) return null;
-    if (hits.length === 1) {
-      const found = hits[0];
-      const end = found + exact.length;
-      // A short moved quote needs adjacent context to distinguish it from a coincidental match.
-      if (!atSavedPosition && exact.trim().length < 16 &&
-          !(prefix && found >= prefix.length && text.startsWith(prefix, found - prefix.length)) &&
-          !(suffix && text.startsWith(suffix, end))) return null;
-      return {start: found, end};
+      if (hits.length > maxCandidates) return null;
     }
 
-    // Position cannot break a tie between copies with the same context.
     let best = null;
     let bestScore = 0;
     let tied = false;
     for (const found of hits) {
       const left = text.slice(Math.max(0, found - prefix.length), found);
       const right = text.slice(found + exact.length, found + exact.length + suffix.length);
-      const score = (prefix && left === prefix ? 1 : 0) + (suffix && right === suffix ? 1 : 0);
+      const score = contextScore(prefix, left, true) + contextScore(suffix, right, false);
+      if (hits.length === 1) {
+        return score || found === savedPosition || exact.trim().length >= minimumWithoutContext ?
+          {start: found, end: found + exact.length} : null;
+      }
       if (score > bestScore) {
         best = found;
         bestScore = score;
@@ -109,6 +115,49 @@ globalThis.Anchors = (() => {
     }
     return best === null || tied ? null : {start: best, end: best + exact.length};
   }
+
+  function collapseWhitespace(text) {
+    const shifts = [];
+    let removed = 0;
+    const normalized = text.replace(/\s+/gu, (run, offset) => {
+      if (run.length > 1) {
+        removed += run.length - 1;
+        shifts.push({end: offset + run.length - removed, removed});
+      }
+      return " ";
+    });
+    return {
+      text: normalized,
+      original(offset) {
+        let low = 0;
+        let high = shifts.length;
+        while (low < high) {
+          const mid = (low + high) >>> 1;
+          if (shifts[mid].end <= offset) low = mid + 1;
+          else high = mid;
+        }
+        return offset + (shifts[low - 1]?.removed ?? 0);
+      }
+    };
+  }
+
+  function resolver(text) {
+    let reflowed;
+    return anchor => {
+      if (!validAnchor(anchor)) return null;
+      const first = text.indexOf(anchor.exact);
+      if (first !== -1) return bestMatch(text, anchor, first, anchor.start, shortQuote);
+
+      // Only whitespace may change in a recovered quote. Ambiguous exact matches stay unresolved.
+      reflowed ??= collapseWhitespace(text);
+      const collapse = value => value.replace(/\s+/gu, " ");
+      const normalized = {exact: collapse(anchor.exact), prefix: collapse(anchor.prefix), suffix: collapse(anchor.suffix)};
+      const position = bestMatch(reflowed.text, normalized, reflowed.text.indexOf(normalized.exact), -1, 2 * shortQuote);
+      return position && {start: reflowed.original(position.start), end: reflowed.original(position.end)};
+    };
+  }
+
+  function resolve(text, anchor) { return resolver(text)(anchor); }
 
   function ranges(index, position) {
     const result = [];
@@ -131,7 +180,7 @@ globalThis.Anchors = (() => {
     return result;
   }
 
-  return {makeIndex, capture, resolve, ranges};
+  return {makeIndex, capture, resolver, resolve, ranges};
 })();
 
 if (typeof module !== "undefined") module.exports = globalThis.Anchors;

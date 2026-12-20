@@ -2,3 +2,11 @@
   background-color: #9DD9D2;
   color: #392F5A;
 }
+::highlight(thalamark-annotations-gold) {
+  background-color: #F4D06F;
+  color: #392F5A;
+}
+::highlight(thalamark-annotations-orange) {
+  background-color: #FF8811;
+  color: #392F5A;
+}

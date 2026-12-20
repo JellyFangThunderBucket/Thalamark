@@ -144,10 +144,12 @@
 
 .archive-file-tools {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 4px;
   margin-bottom: 3px;
 }
+.archive-results li { padding-block: .15rem; }
 .archive-file-tools > div { display: flex; gap: 2px; }
 .archive-file-tools button {
   display: grid;
@@ -242,6 +244,7 @@
   pointer-events: none;
 }
 .archive-image-stage .status { margin: 8px; }
+.archive-image-stage:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
 
 @media (hover: hover) {
   .private-navigation button:hover, .private-row:hover { background: var(--solstice-active); }

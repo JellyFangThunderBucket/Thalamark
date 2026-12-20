@@ -163,6 +163,10 @@ globalThis.Activity = (() => {
     @media (prefers-reduced-motion: reduce) {
       .thalamark-drawer { transition: none; }
     }
+    @media (prefers-contrast: more) {
+      :host, .thalamark-shell { --thalamark-rule: var(--solstice-structure); }
+      .thalamark-rail button[aria-expanded="true"] { outline: 1px solid currentColor; outline-offset: -3px; }
+    }
   `;
 
   function icon(name) {
@@ -331,6 +335,16 @@ globalThis.Activity = (() => {
     dismiss.setAttribute("aria-label", dismiss.title);
     dismiss.addEventListener("click", event => { if (event.isTrusted) onDismiss(); });
     rail.append(dismiss);
+    rail.addEventListener("keydown", event => {
+      if (!event.isTrusted) return;
+      const controls = [...buttons.values(), dismiss];
+      const current = controls.indexOf(event.target);
+      const destinations = {ArrowUp: current - 1, ArrowDown: current + 1, Home: 0, End: controls.length - 1};
+      if (current >= 0 && Object.hasOwn(destinations, event.key)) {
+        event.preventDefault();
+        controls[(destinations[event.key] + controls.length) % controls.length].focus();
+      }
+    });
     drawer.classList.add("thalamark-drawer");
     drawer.inert = true;
     const track = document.createElement("div");

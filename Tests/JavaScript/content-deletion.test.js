@@ -73,7 +73,7 @@ async function fixture({fallback = false} = {}) {
     },
     Anchors: {
       makeIndex: () => ({text: "ab"}),
-      resolve: (_, anchor) => ({start: anchor.start}),
+      resolver: () => anchor => ({start: anchor.start}),
       ranges: (_, position) => fallback
         ? [{getClientRects: () => [{left: 4, top: 4, right: 24, bottom: 24, width: 20, height: 20}]}]
         : [position.start]
@@ -91,6 +91,7 @@ async function fixture({fallback = false} = {}) {
   await settle();
   return {document, events, timers, hooks, shells, location, settle,
     ranges: () => [...(highlights.get("thalamark-annotations") ?? [])],
+    colors: highlights,
     setLoad: callback => { load = callback; }
   };
 }
@@ -155,4 +156,14 @@ test("fallback highlights mount without injecting the activity bar", async () =>
   await hooks.message({type: "ui.toggle"}, extension);
   assert.equal(shells[0].isConnected, false);
   assert.equal(document.documentElement.childElementCount, 1);
+});
+
+test("changing a saved mark replaces the old highlight immediately and bulk deletion clears it", async () => {
+  const {hooks, colors} = await fixture();
+  const first = {...records[0], mark: "gold", tags: ["notes"]};
+  hooks.changed({["annotations:v1:" + url]: {newValue: {version: 1, records: [first, records[1]]}}}, "local");
+  assert.deepEqual([...colors.get("thalamark-annotations-gold")], [0]);
+  assert.deepEqual([...colors.get("thalamark-annotations")], [1]);
+  await hooks.message({type: "ui.deleted", url, ids: [first.id, records[1].id]}, extension);
+  assert.equal(colors.size, 0);
 });

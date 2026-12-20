@@ -2,9 +2,26 @@
 
 globalThis.ArchiveUI = (() => {
   const U = ThalamarkUI;
+  const T = ArchiveCatalog;
   const row = PrivateNavigation.row;
   const sizes = ["B", "KB", "MB", "GB"];
   const sizeFormat = new Intl.NumberFormat(undefined, {maximumFractionDigits: 1});
+  const textPreviewLimit = 128 * 1024;
+  const pickerWindow = 120_000;
+  const downloadWindow = 30_000;
+
+  function textPreview(bytes) {
+    const encoding = bytes[0] === 0xFF && bytes[1] === 0xFE ? "utf-16le" :
+      bytes[0] === 0xFE && bytes[1] === 0xFF ? "utf-16be" : "utf-8";
+    const truncated = bytes.length > textPreviewLimit;
+    try {
+      const text = new TextDecoder(encoding, {fatal: true}).decode(bytes.subarray(0, textPreviewLimit), {stream: truncated});
+      if (text.includes("\0")) throw new Error();
+      return {text, truncated};
+    } catch {
+      throw new Error("This file could not be previewed as UTF-8 or UTF-16 text.");
+    }
+  }
 
   function fileSize(bytes) {
     let unit = 0;
@@ -44,6 +61,7 @@ globalThis.ArchiveUI = (() => {
     let picking = false;
     let pickerFolder = null;
     let pending;
+    let pendingTimer;
     let generation = 0;
     let timer;
     let running;
@@ -67,7 +85,11 @@ globalThis.ArchiveUI = (() => {
         picking = false;
         const file = picker.files?.[0];
         picker.value = "";
-        if (file && !disposed) pending = {file, kind, folderID: pickerFolder, until: Date.now() + 120_000};
+        clearPending();
+        if (file && !disposed) {
+          pending = {file, kind, folderID: pickerFolder, until: Date.now() + pickerWindow};
+          pendingTimer = setTimeout(clearPending, pickerWindow);
+        }
         pickerFolder = null;
         if (!file || disposed) return;
         if (vault.unlocked) {
@@ -81,18 +103,23 @@ globalThis.ArchiveUI = (() => {
       pickerHost.append(picker);
     }
 
+    function clearPending() {
+      clearTimeout(pendingTimer);
+      pending = undefined;
+    }
+
     function lock(message = "Archive locked.", keepPicker = false) {
       generation++;
       vault.lock();
       closePreview?.();
       cancelRename?.();
-      if (!keepPicker) {
-        pending = undefined;
-        pickerFolder = null;
-      }
+      clearPending();
+      if (!keepPicker) pickerFolder = null;
+      for (const input of root.querySelectorAll('input[type="password"]')) input.value = "";
       folderID = null;
       thumbnailView = false;
       clearTimeout(timer);
+      timer = undefined;
       navigation.remove();
       if (!disposed && keepPicker) {
         renderLocked();
@@ -103,14 +130,19 @@ globalThis.ArchiveUI = (() => {
     }
 
     function activity(event) {
-      if (!event.isTrusted || !vault.unlocked) return;
+      if (!event.isTrusted || timer === undefined) return;
       if (!vault.touch()) lock();
       else resetTimer();
     }
 
     function resetTimer() {
       clearTimeout(timer);
-      timer = setTimeout(() => lock("Archive locked after inactivity."), ArchiveVault.timeout);
+      const remaining = vault.remaining;
+      if (!remaining) {
+        lock("Archive locked after inactivity.");
+        return;
+      }
+      timer = setTimeout(resetTimer, remaining);
     }
 
     function act(task, notes = report) {
@@ -132,12 +164,14 @@ globalThis.ArchiveUI = (() => {
       return running;
     }
 
-    async function readThumbnail(id, signal) {
+    async function readThumbnail(file, signal) {
       // Give file actions priority and serialize vault reads with catalog changes.
       while (running || thumbnailRead) await (running ?? thumbnailRead);
       if (signal.aborted || !vault.unlocked) return;
       const start = generation;
-      const read = vault.read(id);
+      const read = vault.withFile(file.id, bytes => {
+        if (!signal.aborted && start === generation) return new Blob([bytes], {type: file.mime});
+      });
       thumbnailRead = read.then(() => {}, () => {});
       try {
         return await read;
@@ -183,16 +217,19 @@ globalThis.ArchiveUI = (() => {
         "Choose a strong, unique passphrase of at least 16 characters. A forgotten passphrase cannot be reset."));
       if (pending && pending.until >= Date.now()) view.append(U.element("p", "Unlock to finish the file import."));
       view.append(form(exists ? "Unlock" : "Create Archive", fields, () => {
-        const phrase = pass.value;
-        const repeated = confirm?.value;
+        let phrase = pass.value;
+        const matches = !confirm || phrase === confirm.value;
         pass.value = "";
         if (confirm) confirm.value = "";
-        if (confirm && phrase !== repeated) {
+        if (!matches) {
+          phrase = "";
           report.textContent = "The passphrases do not match.";
           return;
         }
         act(async start => {
-          await vault.unlock(phrase, !exists);
+          const opening = vault.unlock(phrase, !exists);
+          phrase = "";
+          await opening;
           exists = true;
           if (start !== generation || document.visibilityState === "hidden") {
             lock();
@@ -246,7 +283,11 @@ globalThis.ArchiveUI = (() => {
       views.append(textView, gridView);
       const add = tool("New folder", "new-folder", (_, trigger) => editFolder(null, trigger));
       add.setAttribute("aria-expanded", "false");
-      controls.append(add, views);
+      const actions = U.element("div");
+      const find = tool("Search Archive", "search", (_, trigger) => showSearch(trigger));
+      find.setAttribute("aria-expanded", "false");
+      actions.append(add, find);
+      controls.append(actions, views);
       list.append(controls);
       if (message) {
         const status = U.status();
@@ -308,6 +349,61 @@ globalThis.ArchiveUI = (() => {
       if (focusView) (thumbnailView ? gridView : textView).focus({preventScroll: true});
     }
 
+    function showSearch(trigger) {
+      const panel = U.element("div");
+      const notes = U.status();
+      const query = U.input("search", 1024);
+      query.autocomplete = "off";
+      query.spellcheck = false;
+      const matches = U.element("ul");
+      matches.className = "archive-results";
+      const folderMap = new Map(vault.folders.map(folder => [folder.id, folder]));
+      const files = vault.items.map(file => ({file, name: file.name, path: T.folderPath(file.folderID, folderMap)}));
+      const folders = [...folderMap.values()].map(folder =>
+        ({folder, name: folder.name, path: T.folderPath(folder.parentID, folderMap)}));
+      const fold = value => value.normalize("NFKC").toLowerCase();
+      const entries = [...folders, ...files].map(entry =>
+        ({...entry, searchable: fold([entry.name, entry.path, entry.file?.mime ?? ""].join(" "))}));
+      const batch = 40;
+      let limit = batch;
+      const more = U.button("Show more results", () => {
+        const next = limit;
+        limit += batch;
+        render();
+        matches.children[next]?.querySelector("button")?.focus();
+      });
+      function render() {
+        matches.replaceChildren();
+        const terms = fold(query.value).trim().split(/\s+/u).filter(Boolean);
+        const results = terms.length ? entries.filter(entry => terms.every(term => entry.searchable.includes(term))) : [];
+        notes.textContent = terms.length ? results.length + (results.length === 1 ? " match" : " matches") :
+          "Search file names, folders, or types.";
+        more.hidden = results.length <= limit;
+        for (const entry of results.slice(0, limit)) {
+          const item = U.element("li");
+          const control = row(entry.name, entry.folder ? "folder" : "file", (_, button) => {
+            if (entry.file) fileActions(entry.file, button);
+            else {
+              folderID = entry.folder.id;
+              showFiles();
+            }
+          }, {submenu: Boolean(entry.file)});
+          control.setAttribute("aria-label", entry.name + (entry.path ? " in " + entry.path : ""));
+          control.children[1].append(U.element("small", entry.path || "Top level"));
+          item.append(control);
+          matches.append(item);
+        }
+      }
+      query.addEventListener("input", () => { limit = batch; render(); });
+      panel.append(U.label("Search Archive", query), notes, matches, more);
+      render();
+      navigation.push("Search Archive", panel, {wide: true, menu: true, trigger, cleanup: () => {
+        query.value = "";
+        entries.length = 0;
+        matches.replaceChildren();
+      }});
+    }
+
     function nameField(value, limit) {
       const name = U.input("text", limit);
       name.value = value;
@@ -322,17 +418,20 @@ globalThis.ArchiveUI = (() => {
       const panel = U.element("div");
       const notes = U.status();
       const name = nameField(folder?.name ?? "", 255);
-      panel.append(form(folder ? "Save name" : "Create folder", [U.label("Folder name", name)], () => act(async start => {
-        if (folder) await vault.renameFolder(folder.id, name.value);
+      const fields = [U.label("Folder name", name)];
+      const destination = folder ? folderSelect(folder.parentID, folder.id) : null;
+      if (destination) fields.push(U.label("Parent folder", destination));
+      panel.append(form(folder ? "Save folder" : "Create folder", fields, () => act(async start => {
+        if (folder) await vault.updateFolder(folder.id, name.value, destination.value || null);
         else await vault.createFolder(name.value, folderID);
-        if (start === generation) showFiles(folder ? "Folder renamed." : "Folder created.");
+        if (start === generation) showFiles(folder ? "Folder updated." : "Folder created.");
       }, notes)), notes);
-      navigation.push(folder ? "Rename folder" : "New folder", panel, {wide: true, trigger});
+      navigation.push(folder ? "Rename or move folder" : "New folder", panel, {wide: true, trigger});
     }
 
     function folderSettings(folder, trigger) {
       const menu = U.element("div");
-      menu.append(row("Rename folder", "folder", (_, control) => editFolder(folder, control), {submenu: true}),
+      menu.append(row("Rename or move folder", "folder", (_, control) => editFolder(folder, control), {submenu: true}),
         row("Delete empty folder", "delete", (_, control) => confirmDelete(folder, control, true),
           {submenu: true, important: true}));
       navigation.push("Folder settings", menu, {trigger});
@@ -354,12 +453,9 @@ globalThis.ArchiveUI = (() => {
       navigation.push(item.name, menu, {trigger});
     }
 
-    function editFile(item, trigger) {
-      const panel = U.element("div");
-      const notes = U.status();
-      const name = nameField(item.name, 4096);
+    function folderSelect(selected, exclude) {
       const destination = U.element("select");
-      destination.setAttribute("aria-label", "Folder");
+      destination.setAttribute("aria-label", exclude ? "Parent folder" : "Folder");
       const folders = new Map(vault.folders.map(folder => [folder.id, folder]));
       function option(name, id) {
         const choice = U.element("option", name);
@@ -368,11 +464,17 @@ globalThis.ArchiveUI = (() => {
       }
       option("Files (top level)", "");
       for (const folder of folders.values()) {
-        const path = [folder.name];
-        for (let parent = folders.get(folder.parentID); parent; parent = folders.get(parent.parentID)) path.push(parent.name);
-        option(path.reverse().join(" / "), folder.id);
+        if (!T.isWithin(folder.id, exclude, folders)) option(T.folderPath(folder.id, folders), folder.id);
       }
-      destination.value = item.folderID ?? "";
+      destination.value = selected ?? "";
+      return destination;
+    }
+
+    function editFile(item, trigger) {
+      const panel = U.element("div");
+      const notes = U.status();
+      const name = nameField(item.name, 4096);
+      const destination = folderSelect(item.folderID);
       const fields = [U.label("File name", name), U.label("Folder", destination)];
       panel.append(form("Save changes", fields, () => act(async start => {
         await vault.updateFile(item.id, name.value, destination.value || null);
@@ -390,25 +492,23 @@ globalThis.ArchiveUI = (() => {
           if (start === generation) trigger.focus({preventScroll: true});
         });
         closePreview = preview.close;
-        act(async revision => {
-          const bytes = await vault.read(item.id);
+        act(revision => vault.withFile(item.id, bytes => {
           if (revision === generation) preview.show(bytes, item.mime);
-        }, preview.notes);
+        }), preview.notes);
         return;
       }
       const panel = U.element("div");
       const notes = U.status();
       panel.append(notes);
-      navigation.push("Preview", panel, {wide: true, trigger});
-      act(async start => {
-        const bytes = await vault.read(item.id);
+      navigation.push("Preview", panel, {wide: true, trigger, cleanup: () => panel.replaceChildren()});
+      act(start => vault.withFile(item.id, bytes => {
         if (generation !== start || !panel.isConnected) return;
-        const end = Math.min(bytes.length, 128 * 1024);
-        const preview = U.element("pre", new TextDecoder().decode(bytes.subarray(0, end)));
+        const {text, truncated} = textPreview(bytes);
+        const preview = U.element("pre", text);
         preview.className = "file-preview";
         panel.append(preview);
-        if (end < bytes.length) panel.append(U.element("p", "Preview truncated."));
-      }, notes);
+        if (truncated) panel.append(U.element("p", "Preview limited to the first 128 KiB."));
+      }), notes);
     }
 
     function warning(message) {
@@ -422,22 +522,35 @@ globalThis.ArchiveUI = (() => {
       const notes = U.status();
       const download = U.element("div");
       let downloadURL;
+      let expiration;
       function revoke() {
+        clearTimeout(expiration);
         if (downloadURL) URL.revokeObjectURL(downloadURL);
         downloadURL = undefined;
-      }
-      const prepare = U.button("Prepare download", () => act(async start => {
-        revoke();
         download.replaceChildren();
-        const bytes = await vault.read(item.id);
+      }
+      const prepare = U.button("Prepare download", () => act(start => vault.withFile(item.id, bytes => {
+        revoke();
         if (generation !== start || !download.isConnected) return;
         const link = U.element("a", "Download file");
         link.className = "download";
         link.download = filename(item.name);
         downloadURL = URL.createObjectURL(new Blob([bytes], {type: "application/octet-stream"}));
         link.href = downloadURL;
+        link.addEventListener("click", event => {
+          if (!event.isTrusted) {
+            event.preventDefault();
+            return;
+          }
+          clearTimeout(expiration);
+          expiration = setTimeout(revoke, 1_000);
+        });
         download.append(link);
-      }, notes));
+        expiration = setTimeout(() => {
+          revoke();
+          notes.textContent = "The download link expired. Prepare it again to export this file.";
+        }, downloadWindow);
+      }), notes));
       prepare.className = "primary";
       panel.append(warning("Export creates an unencrypted copy. Choose a destination you trust."), prepare, notes, download);
       navigation.push("Export file", panel, {wide: true, trigger, cleanup: revoke});
@@ -454,7 +567,11 @@ globalThis.ArchiveUI = (() => {
         showFiles(folder ? "Folder deleted." : "File deleted.");
       }, notes));
       confirm.className = "important";
-      panel.append(warning("Delete " + item.name + "?"), confirm, U.button("Cancel", () => navigation.back()), notes);
+      panel.append(warning("Delete " + item.name + "?"));
+      if (!folder) panel.append(U.element("p", item.erasable ?
+        "Thalamark will remove this file’s individual key from the current Archive. Copies you exported or backed up may still exist." :
+        "This file was imported with an older version. Deletion removes it from your Archive. Old copies may still be readable."));
+      panel.append(confirm, U.button("Cancel", () => navigation.back()), notes);
       navigation.push(folder ? "Delete folder" : "Delete file", panel, {wide: true, trigger});
     }
 
@@ -468,7 +585,7 @@ globalThis.ArchiveUI = (() => {
     function showImport() {
       const menu = U.element("div");
       const notes = U.status();
-      if (pending?.until < Date.now()) pending = undefined;
+      if (pending?.until < Date.now()) clearPending();
       const destination = vault.folders.find(folder => folder.id === (pending ? pending.folderID : folderID));
       if (destination) menu.append(U.element("p", "Import into " + destination.name));
       menu.append(row("Import from Files", "file", () => choose("file")),
@@ -488,7 +605,7 @@ globalThis.ArchiveUI = (() => {
             importPending(phrase, status);
           }));
         } else transfer.append(U.button("Finish import", () => importPending(undefined, status)));
-        transfer.append(U.button("Cancel import", () => { pending = undefined; navigation.back(); }), status);
+        transfer.append(U.button("Cancel import", () => { clearPending(); navigation.back(); }), status);
         navigation.push("Finish import", transfer, {wide: true});
       }
       return notes;
@@ -497,14 +614,16 @@ globalThis.ArchiveUI = (() => {
     function importPending(passphrase, notes) {
       const input = pending;
       if (!input || input.until < Date.now()) {
-        pending = undefined;
+        clearPending();
         showImport().textContent = "Choose the file again.";
         return;
       }
       act(async start => {
-        await vault.importFile(input.file, passphrase, input.folderID);
+        const importing = vault.importFile(input.file, passphrase, input.folderID);
+        passphrase = undefined;
+        await importing;
         if (start !== generation) return;
-        pending = undefined;
+        clearPending();
         folderID = input.folderID;
         showFiles(input.kind === "transfer" ? "File migrated." : "File imported.");
       }, notes);
@@ -555,15 +674,43 @@ globalThis.ArchiveUI = (() => {
           return "Discovery name updated.";
         }, notes)), notes);
         navigation.push("Discovery name", panel, {wide: true, trigger});
+      }, {submenu: true}),
+      row("Inactivity lock", "lock", (_, trigger) => {
+        const panel = U.element("div");
+        const notes = U.status();
+        const delay = U.element("select");
+        delay.setAttribute("aria-label", "Idle time before lock");
+        for (const milliseconds of T.lockChoices) {
+          const option = U.element("option", milliseconds / 1000 + " seconds");
+          option.value = milliseconds;
+          delay.append(option);
+        }
+        delay.value = String(vault.lockAfter);
+        panel.append(U.element("p", "The Archive also locks when you leave or hide this tab."),
+          form("Save lock delay", [U.label("Idle time before lock", delay)], () => act(async start => {
+            await vault.setLockAfter(Number(delay.value));
+            if (start === generation) resetTimer();
+            return "Lock delay saved.";
+          }, notes)), notes);
+        navigation.push("Inactivity lock", panel, {wide: true, trigger});
+      }, {submenu: true}),
+      row("Privacy and security", "info", (_, trigger) => {
+        const panel = U.element("div");
+        panel.append(
+          U.element("p", "Your passphrase protects encrypted files and names on this device. The Archive has no passphrase recovery."),
+          U.element("p", "The discovery name opens the passphrase prompt. Files are accessible only in the unlocked Thalamark tab."),
+          U.element("p", "Lock the Archive before handing someone your device. An unlocked device or browser can expose visible files. Downloads are plaintext."),
+          U.element("p", "New imports have individual keys. Deleting them removes those keys from the current Archive. Device backups, browser remnants, and exported copies can survive."));
+        navigation.push("Privacy and security", panel, {wide: true, trigger});
       }, {submenu: true}));
       navigation.open("Settings", "Archive settings", menu);
     }
 
-    for (const event of ["pointerdown", "keydown", "scroll"]) {
+    for (const event of ["pointerdown", "keydown", "wheel", "touchmove"]) {
       document.addEventListener(event, activity, {capture: true, passive: true, signal: listeners.signal});
     }
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "hidden") lock("Archive locked.", picking || !!pending);
+      if (document.visibilityState === "hidden") lock("Archive locked.", picking);
     }, {signal: listeners.signal});
     window.addEventListener("pagehide", () => lock(), {signal: listeners.signal});
     act(async () => {

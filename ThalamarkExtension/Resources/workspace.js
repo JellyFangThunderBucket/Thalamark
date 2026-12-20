@@ -29,7 +29,7 @@
   function loadArchive() {
     if (!archiveModules) {
       archiveModules = (async () => {
-        for (const file of ["vault-crypto.js", "vault-db.js", "vault.js", "archive-images.js", "archive-ui.js"]) {
+        for (const file of ["vault-crypto.js", "vault-db.js", "vault-catalog.js", "vault.js", "archive-images.js", "archive-ui.js"]) {
           await new Promise((resolve, reject) => {
             const script = document.createElement("script");
             script.src = browser.runtime.getURL(file);

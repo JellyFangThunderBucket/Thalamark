@@ -11,20 +11,30 @@ const body = "A plaintext fragment that must stay out of persistent metadata. ðŸ
 
 class MemoryDatabase {
   files = new Map();
+  wrappingKeys = new Map();
+  rejectWrites = false;
   constructor() { this.header = undefined; }
-  async snapshot() { return {header: this.header, ids: [...this.files.keys()]}; }
+  async snapshot() { return {header: this.header, ids: [...this.files.keys()], keyIDs: [...this.wrappingKeys.keys()]}; }
   async read(expected, id) {
     if (expected !== this.header) throw new Conflict();
-    return this.files.get(id);
+    return {ciphertext: this.files.get(id), wrappingKey: this.wrappingKeys.get(id)};
   }
   async commit(expected, replacement, change, active) {
     active();
     if ((this.header ?? null) !== expected) throw new Conflict();
-    if (change?.ciphertext) this.files.set(change.id, change.ciphertext);
-    else if (change) this.files.delete(change.id);
+    if (this.rejectWrites) throw new Error("Write failed.");
+    if (change?.ciphertext) {
+      this.files.set(change.id, change.ciphertext);
+      this.wrappingKeys.set(change.id, change.wrappingKey);
+    } else if (change) {
+      this.files.delete(change.id);
+      this.wrappingKeys.delete(change.id);
+    }
     this.header = replacement;
   }
 }
+
+function read(vault, id) { return vault.withFile(id, bytes => bytes.slice()); }
 
 test("stores an encrypted catalog and file, then authenticates both after reload", async () => {
   const db = new MemoryDatabase();
@@ -40,17 +50,84 @@ test("stores an encrypted catalog and file, then authenticates both after reload
   assert.equal(Buffer.from(db.files.get(item.id)).includes(Buffer.from(body)), false);
   vault.lock();
   assert.deepEqual(vault.items, []);
-  await assert.rejects(vault.read(item.id), /Unlock/);
+  await assert.rejects(read(vault, item.id), /Unlock/);
 
   const reloaded = new Vault(db);
   assert.equal(await reloaded.exists(), true);
   await assert.rejects(reloaded.unlock("incorrect passphrase"), /incorrect/);
   await assert.rejects(reloaded.unlock(passphrase, true), /already exists/);
   await reloaded.unlock(passphrase);
-  assert.equal(new TextDecoder().decode(await reloaded.read(item.id)), body);
+  let borrowed;
+  const text = await reloaded.withFile(item.id, bytes => {
+    borrowed = bytes;
+    return new TextDecoder().decode(bytes);
+  });
+  assert.equal(text, body);
+  assert.ok(borrowed.every(byte => byte === 0));
   await reloaded.delete(item.id);
   assert.equal(db.files.size, 0);
   assert.deepEqual(reloaded.items, []);
+});
+
+test("uses non-extractable AES keys, fresh IVs, and authenticated context", async () => {
+  const key = await C.derive(passphrase, C.random(C.saltBytes));
+  assert.equal(key.extractable, false);
+  assert.deepEqual(key.algorithm, {name: "AES-GCM", length: 256});
+  await assert.rejects(crypto.subtle.exportKey("raw", key));
+  const bytes = C.encoder.encode(body);
+  const context = C.aad("file", "one");
+  const first = await C.seal(key, bytes, context);
+  const second = await C.seal(key, bytes, context);
+  assert.notDeepEqual(first.subarray(0, C.ivBytes), second.subarray(0, C.ivBytes));
+  assert.deepEqual(await C.unseal(key, first, context), bytes);
+  await assert.rejects(C.unseal(key, first, C.aad("file", "two")));
+});
+
+test("erases the per-file wrapping key with the file and rejects old catalog data without that key", async () => {
+  const db = new MemoryDatabase();
+  const vault = new Vault(db);
+  await vault.unlock(passphrase, true);
+  await vault.importFile(new File([body], name));
+  const [item] = vault.items;
+  const wrappingKey = db.wrappingKeys.get(item.id);
+  assert.equal(item.erasable, true);
+  assert.equal(Object.hasOwn(item, "wrappedKey"), false);
+  assert.equal(wrappingKey.extractable, false);
+  assert.equal(db.header.version, 2);
+  assert.deepEqual(wrappingKey.algorithm, {name: "AES-GCM", length: 256});
+  const beforeDeletion = new MemoryDatabase();
+  beforeDeletion.header = db.header;
+  beforeDeletion.files.set(item.id, db.files.get(item.id));
+  db.rejectWrites = true;
+  await assert.rejects(vault.delete(item.id), /Write failed/);
+  assert.equal(db.wrappingKeys.get(item.id), wrappingKey);
+  assert.equal(new TextDecoder().decode(await read(vault, item.id)), body);
+  db.rejectWrites = false;
+  await vault.delete(item.id);
+  assert.equal(db.files.has(item.id), false);
+  assert.equal(db.wrappingKeys.has(item.id), false);
+  await assert.rejects(new Vault(beforeDeletion).unlock(passphrase), /could not be verified/);
+});
+
+test("persists stricter lock policy and expires across a wall-clock change", async () => {
+  const db = new MemoryDatabase();
+  let now = {wall: 100_000, steady: 100_000};
+  const clock = () => now;
+  const first = new Vault(db, clock);
+  await first.unlock(passphrase, true);
+  assert.equal(first.remaining, 60_000);
+  await assert.rejects(first.setLockAfter(61_000), /available lock delay/);
+  await first.setLockAfter(15_000);
+  first.lock();
+  const second = new Vault(db, clock);
+  await second.unlock(passphrase);
+  assert.equal(second.remaining, 15_000);
+  now = {wall: 80_000, steady: 114_999};
+  assert.equal(second.remaining, 1);
+  now.steady++;
+  assert.equal(second.touch(), false);
+  assert.deepEqual(second.items, []);
+  await assert.rejects(second.createFolder("Expired"), /locked/);
 });
 
 test("opens a legacy flat catalog and encrypts nested folders, names, and file moves without rewriting files", async () => {
@@ -77,7 +154,8 @@ test("opens a legacy flat catalog and encrypts nested folders, names, and file m
   await assert.rejects(vault.createFolder(folderName), /already exists/);
   await vault.createFolder("Drafts", parent.id);
   const child = vault.folders.find(folder => folder.parentID === parent.id);
-  await vault.renameFolder(child.id, subfolderName);
+  await vault.updateFolder(child.id, subfolderName);
+  await assert.rejects(vault.updateFolder(parent.id, parent.name, child.id), /own tree/);
   await assert.rejects(vault.updateFile(id, renamed, crypto.randomUUID()), /unavailable/);
   await vault.updateFile(id, renamed, child.id);
   assert.equal(db.files.get(id), original);
@@ -97,15 +175,18 @@ test("opens a legacy flat catalog and encrypts nested folders, names, and file m
   await reopened.unlock(passphrase);
   assert.deepEqual(reopened.folders, [parent, {...child, name: subfolderName}]);
   assert.deepEqual(reopened.items, [{...file, name: renamed, folderID: child.id}]);
-  assert.deepEqual(await reopened.read(id), bytes);
+  assert.deepEqual(await read(reopened, id), bytes);
   await reopened.importFile(new File(["new contents"], "new.txt"), undefined, child.id);
+  assert.equal(reopened.items[0].folderID, child.id);
+  await reopened.updateFolder(child.id, subfolderName, null);
+  assert.equal(reopened.folders.find(folder => folder.id === child.id).parentID, null);
   assert.equal(reopened.items[0].folderID, child.id);
   await reopened.delete(reopened.items[0].id);
   await reopened.updateFile(id, renamed, null);
   await reopened.deleteFolder(child.id);
   await reopened.deleteFolder(parent.id);
   assert.deepEqual(reopened.folders, []);
-  assert.deepEqual(await reopened.read(id), bytes);
+  assert.deepEqual(await read(reopened, id), bytes);
   assert.equal(db.files.get(id), original);
 });
 
@@ -139,7 +220,7 @@ test("a competing tab and damaged file fail closed", async () => {
   assert.equal(db.files.size, 1);
   const [item] = first.items;
   db.files.get(item.id)[12] ^= 1;
-  await assert.rejects(first.read(item.id), /could not be verified/);
+  await assert.rejects(read(first, item.id), /could not be verified/);
   assert.equal(first.unlocked, false);
   db.files.delete(item.id);
   await assert.rejects(first.unlock(passphrase), /could not be verified/);
@@ -155,12 +236,14 @@ test("checks size before reading and cancels imports if the Archive locks", asyn
   }}), /25 MiB/);
 
   let supply;
+  const sensitive = new Uint8Array([1, 2, 3]);
   const reading = new Promise(resolve => {supply = resolve;});
   const importTask = vault.importFile({size: 3, name: "test.txt", type: "text/plain", arrayBuffer: () => reading});
   vault.lock();
-  supply(new Uint8Array([1, 2, 3]).buffer);
+  supply(sensitive.buffer);
   await assert.rejects(importTask, /locked/);
   assert.equal(db.files.size, 0);
+  assert.deepEqual(sensitive, new Uint8Array(3));
 
   db.files.set("orphaned", new Uint8Array());
   db.header = undefined;
@@ -196,7 +279,7 @@ test("authenticates the native transfer format and preserves its metadata withou
   assert.equal(item.nativeType, meta.nativeType);
   assert.notEqual(item.id, meta.id);
   assert.equal(item.importedAt, meta.importedAt);
-  assert.equal(Buffer.from(await vault.read(item.id)).toString(), body);
+  assert.equal(Buffer.from(await read(vault, item.id)).toString(), body);
   await assert.rejects(vault.importFile(transfer, transferPass), /already been migrated/);
   assert.equal(db.files.size, 1);
 });

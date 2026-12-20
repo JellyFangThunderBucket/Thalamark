@@ -4,6 +4,8 @@
   if (window !== window.top || !document.body) return;
   const A = AnnotationData;
   const highlightName = "thalamark-annotations";
+  const markPaint = {aqua: Solstice.tokens.active, gold: Solstice.tokens.primary, orange: Solstice.tokens.important};
+  const highlightFor = mark => mark === "aqua" ? highlightName : highlightName + "-" + mark;
   const supportsHighlight = typeof Highlight === "function" && !!globalThis.CSS?.highlights;
   let url = A.pageURL(location.href);
   let revision = 0;
@@ -152,12 +154,12 @@
   function drawFallback() {
     overlays.replaceChildren();
     if (!enabled || !fallbackRanges.length) return;
-    for (const range of fallbackRanges) {
+    for (const {range, mark: color} of fallbackRanges) {
       for (const rect of range.getClientRects()) {
         if (!rect.width || !rect.height || rect.bottom < 0 || rect.top > innerHeight ||
             rect.right < 0 || rect.left > innerWidth) continue;
         const mark = document.createElement("span");
-        Object.assign(mark.style, {position: "fixed", pointerEvents: "none", background: Solstice.tokens.active, opacity: "0.58",
+        Object.assign(mark.style, {position: "fixed", pointerEvents: "none", background: markPaint[color], opacity: "0.58",
           left: rect.left + "px", top: rect.top + "px", width: rect.width + "px", height: rect.height + "px"});
         overlays.append(mark);
       }
@@ -167,26 +169,30 @@
   function render() {
     resolved = {};
     fallbackRanges = [];
+    if (supportsHighlight) for (const mark of Object.keys(markPaint)) CSS.highlights.delete(highlightFor(mark));
     if (!enabled || !records.length || !document.body) {
-      if (supportsHighlight) CSS.highlights.delete(highlightName);
       drawFallback();
       return;
     }
     const index = Anchors.makeIndex(document.body);
-    const ranges = [];
-    for (const {id, anchor} of records) {
-      const position = Anchors.resolve(index.text, anchor);
+    const locate = Anchors.resolver(index.text);
+    const byMark = new Map();
+    for (const {id, anchor, mark = "aqua"} of records) {
+      const position = locate(anchor);
       const matched = position ? Anchors.ranges(index, position) : [];
       resolved[id] = matched.length > 0;
-      ranges.push(...matched);
+      if (!byMark.has(mark)) byMark.set(mark, []);
+      byMark.get(mark).push(...matched);
     }
     if (supportsHighlight) {
-      const highlight = new Highlight();
-      for (const range of ranges) highlight.add(range);
-      CSS.highlights.set(highlightName, highlight);
+      for (const [mark, ranges] of byMark) {
+        const highlight = new Highlight();
+        for (const range of ranges) highlight.add(range);
+        CSS.highlights.set(highlightFor(mark), highlight);
+      }
     } else {
-      mount();
-      fallbackRanges = ranges;
+      for (const [mark, ranges] of byMark) for (const range of ranges) fallbackRanges.push({mark, range});
+      if (fallbackRanges.length) mount();
       drawFallback();
     }
   }
@@ -275,9 +281,12 @@
       } else dismiss();
       return Promise.resolve({available: true});
     }
-    if (message?.type === "ui.deleted" && enabled && message.url === url && A.validID(message.id)) {
+    if (message?.type === "ui.deleted" && enabled && message.url === url) {
+      const ids = message.ids ?? [message.id];
+      if (!Array.isArray(ids) || !ids.length || ids.length > A.bulkLimit || !ids.every(A.validID)) return;
+      const deleted = new Set(ids);
       revision++;
-      records = records.filter(record => record.id !== message.id);
+      records = records.filter(record => !deleted.has(record.id));
       render();
       return Promise.resolve({});
     }

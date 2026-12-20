@@ -6,6 +6,7 @@ const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const base = "../../ThalamarkExtension/Resources";
 const A = require(base + "/annotations.js");
+const Markdown = require(base + "/note-markdown.js");
 const { capture, resolve, ranges } = require(base + "/anchors.js");
 const fixture = readFileSync(path.join(__dirname, "../Fixtures/anchor-page.txt"), "utf8");
 
@@ -47,6 +48,17 @@ test("a short moved quote requires adjacent context", () => {
   assert.deepEqual(resolve(moved, saved), {start, end: start + 3});
 });
 
+test("maps whitespace-only reflow back to UTF-16 offsets without guessing between identical copies", () => {
+  const old = "The title and adjacent note: Research 🧭\n   journal answers this question.";
+  const saved = anchor(old, "Research 🧭\n   journal");
+  const current = "A new introduction. " + old.replace("\n   ", "\u00a0");
+  assert.deepEqual(resolve(current, saved), {
+    start: current.indexOf("Research"), end: current.indexOf(" answers")
+  });
+  assert.equal(resolve(current + " " + current, saved), null);
+  assert.equal(resolve(current.replace("journal", "log"), saved), null);
+});
+
 test("DOM Range offsets round-trip across text nodes using UTF-16 code units", () => {
   const document = {createRange() {
     return {setStart(node, start) { this.start = [node.data, start]; },
@@ -69,6 +81,28 @@ test("search checks URL, title, quote and note as literal strings", () => {
   const record = {url: "https://example.com/chapter", title: "L’Édition", anchor: {exact: "A passage"}, note: "<script>nothing</script>"};
   for (const query of ["chapter", "édition", "PASSAGE", "<script>"]) assert.equal(A.matches(record, query), true);
   assert.equal(A.matches(record, "absent"), false);
+  record.tags = ["Cafe\u0301", "Reading"];
+  assert.equal(A.matches(record, 'café "a passage" chapter'), true);
+  assert.equal(A.matches(record, "reading missing"), false);
+  assert.deepEqual(A.changes({tags: ["Cafe\u0301", "CAFÉ"], mark: "orange"}), {tags: ["Café"], mark: "orange"});
+  assert.equal(A.changes({mark: "constructor"}), null);
+  assert.equal(A.changes({tags: ["un\nbounded"]}), null);
+  assert.match(A.exportText([record]), /Tags: .*Reading/);
+});
+
+test("Markdown renders only safe elements and treats active HTML and non-HTTP links as text", () => {
+  const make = (tag = "fragment") => ({tag, children: [],
+    append(...children) { this.children.push(...children); }});
+  const document = {createElement: make, createDocumentFragment: () => make()};
+  const markup = "# Heading\n\n**bold** and *emphasis*\n\n- one\n- two\n\n" +
+    '<script>alert(1)</script> ![image](https://example.test/image) [open](https://example.test/) [bad](javascript:alert)';
+  const tree = Markdown.render(document, markup);
+  const nodes = root => [root, ...(root.children ?? []).filter(child => typeof child === "object").flatMap(nodes)];
+  assert.deepEqual(nodes(tree).map(node => node.tag), ["fragment", "h3", "p", "strong", "em", "ul", "li", "li", "p", "a"]);
+  const link = nodes(tree).find(node => node.tag === "a");
+  assert.equal(link.href, "https://example.test/");
+  assert.equal(link.rel, "noopener noreferrer");
+  assert.match(JSON.stringify(tree), /<script>alert\(1\)<\/script>/);
 });
 
 test("sidebar messages preserve v1 records and keep Archive discovery in trusted contexts", async () => {
@@ -115,7 +149,11 @@ test("sidebar messages preserve v1 records and keep Archive discovery in trusted
       },
       storage: {
         local: {
-          async get(key) { return key ? Object.hasOwn(storage, key) ? {[key]: structuredClone(storage[key])} : {} : structuredClone(storage); },
+          async get(key) {
+            if (!key) return structuredClone(storage);
+            return Object.fromEntries([key].flat().filter(name => Object.hasOwn(storage, name))
+              .map(name => [name, structuredClone(storage[name])]));
+          },
           async set(update) {
             if (fail) throw new Error("Quota");
             Object.assign(storage, structuredClone(update));
@@ -169,6 +207,16 @@ test("sidebar messages preserve v1 records and keep Archive discovery in trusted
   fail = false;
   await dispatch(edit, workspace);
   assert.equal((await dispatch({type: "ui.data", source, token}, frame)).records[0].note, literal);
+  const update = {type: "ui.bulk", source, entries: [{url, id: record.id}],
+    patch: {mark: "gold", tags: ["Private research"]}};
+  assert.ok((await dispatch(update, page)).error);
+  assert.equal((await dispatch(update, workspace)).changed.length, 1);
+  const projected = (await dispatch({type: "page.load", url}, page)).records[0];
+  assert.equal(projected.mark, "gold");
+  assert.equal(projected.tags, undefined);
+  assert.equal(projected.note, undefined);
+  assert.ok((await dispatch({type: "ui.reattach", source, url: sibling, id: record.id}, workspace)).error);
+  assert.equal((await dispatch({type: "ui.reattach", source, url, id: record.id}, workspace)).error, undefined);
 
   const customName = "Reading Room";
   const readSettings = {type: "ui.data", source, panel: "settings"};
@@ -242,6 +290,18 @@ test("sidebar messages preserve v1 records and keep Archive discovery in trusted
   assert.equal((await dispatch({type: "page.load", url}, page)).records.length, 0);
   ({message: dispatch} = launch());
   assert.equal((await dispatch({type: "page.load", url}, page)).records.length, 0);
+  assert.equal((await dispatch({type: "ui.data", source}, workspace)).records.length, 0);
+
+  const otherRecord = {...record, url: sibling, id: randomUUID()};
+  storage[A.pagePrefix + url] = {version: A.version, records: [record]};
+  storage[A.pagePrefix + sibling] = {version: A.version, records: [otherRecord]};
+  const batch = {type: "ui.bulk", source, remove: true, entries: [record, otherRecord]};
+  fail = true;
+  assert.ok((await dispatch(batch, workspace)).error);
+  assert.equal((await dispatch({type: "ui.data", source}, workspace)).records.length, 2);
+  fail = false;
+  assert.equal((await dispatch(batch, workspace)).changed.length, 2);
+  ({message: dispatch} = launch());
   assert.equal((await dispatch({type: "ui.data", source}, workspace)).records.length, 0);
 
   assert.ok((await dispatch({type: "ui.bookmarks", source}, page)).error);
