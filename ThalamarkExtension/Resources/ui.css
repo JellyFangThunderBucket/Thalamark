@@ -59,12 +59,29 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   outline: 2px solid var(--solstice-structure);
   outline-offset: 1px;
 }
+summary:focus-visible, [tabindex="-1"]:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+label:has(> input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  min-block-size: 44px;
+  cursor: pointer;
+}
+input[type="checkbox"] { inline-size: 1.2rem; min-block-size: 0; margin: 0; }
 button.primary, button[type=submit], .download { background: var(--solstice-primary); }
 button.important, .warning { background: var(--solstice-important); }
 .warning { padding: .45rem; border-radius: 5px; }
 a { color: inherit; }
 summary { display: list-item; align-content: center; }
 blockquote { white-space: pre-wrap; padding-left: .4rem; border-left: 2px solid var(--rule); }
+blockquote[data-mark="aqua"] { border-color: var(--solstice-active); }
+blockquote[data-mark="gold"] { border-color: var(--solstice-primary); }
+blockquote[data-mark="orange"] { border-color: var(--solstice-important); }
+.markdown-note p, .markdown-note pre { white-space: pre-wrap; }
+.markdown-note ul, .markdown-note ol { padding-inline-start: 1.4rem; }
+.markdown-note ul { list-style: disc; }
+.markdown-note li { padding: .15rem 0; border: 0; }
+.markdown-note code { overflow-wrap: anywhere; }
 .status:empty { display: none; }
 .status { color: inherit; }
 .file-preview { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
@@ -90,4 +107,9 @@ a { overflow-wrap: anywhere; }
 
 @media (pointer: fine) {
   button, summary, input, select, .download { min-height: 34px; }
+}
+@media (prefers-contrast: more) {
+  :root { --rule: var(--solstice-structure); }
+  button, input, textarea, summary { border-color: currentColor; }
+  button[aria-pressed="true"], button[aria-expanded="true"], blockquote[data-mark] { outline: 1px solid currentColor; }
 }

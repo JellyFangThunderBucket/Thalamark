@@ -9,8 +9,8 @@
   const launchPrefix = "archive-launch:v1:";
   const P = PageTools;
   const panels = new Set(Object.keys(P.panels));
-  const pageRequests = new Set(["ui.data", "ui.site", "ui.create", "ui.page", "ui.bookmarks", "ui.bookmarkSave"]);
-  const mutations = new Set(["ui.site", "ui.create", "ui.note", "ui.delete", "ui.bookmarkSave",
+  const pageRequests = new Set(["ui.data", "ui.site", "ui.create", "ui.reattach", "ui.page", "ui.bookmarks", "ui.bookmarkSave"]);
+  const mutations = new Set(["ui.site", "ui.create", "ui.note", "ui.reattach", "ui.delete", "ui.bulk", "ui.bookmarkSave",
     "ui.bookmarkEdit", "ui.bookmarkDelete", "ui.rename", "ui.openArchive", "ui.consumeArchive"]);
   let pending = Promise.resolve();
 
@@ -34,6 +34,51 @@
 
   async function save(url, records) {
     await browser.storage.local.set({[pageKey(url)]: {version: A.version, records}});
+  }
+
+  async function currentSelection(ui, token) {
+    const url = ui.site?.url;
+    if (!url || !await enabled(url)) throw new Error("Enable annotations for this site in Settings.");
+    const selection = await sendTab(ui.source, {type: "ui.selection", token});
+    if (!selection || selection.url !== url || !A.validAnchor(selection.anchor) || typeof selection.title !== "string") {
+      throw new Error("Select page text before opening Annotations.");
+    }
+    return selection;
+  }
+
+  async function bulk(message, ui) {
+    if (!Array.isArray(message.entries) || !message.entries.length || message.entries.length > A.bulkLimit) return;
+    const patch = message.remove === true ? null : A.changes(message.patch);
+    if (message.remove !== true && (!patch || !Object.keys(patch).length)) return error("Choose fields to update.");
+    const pages = new Map();
+    for (const entry of message.entries) {
+      const url = A.pageURL(entry?.url);
+      if (!url || !A.validID(entry.id)) return;
+      if (!pages.has(url)) pages.set(url, new Set());
+      pages.get(url).add(entry.id);
+    }
+    const previous = await browser.storage.local.get([...pages.keys()].map(pageKey));
+    const write = {};
+    const changed = [];
+    const updatedAt = new Date().toISOString();
+    for (const [url, ids] of pages) {
+      const key = pageKey(url);
+      if (!Object.hasOwn(previous, key)) continue;
+      const records = [];
+      for (const record of A.decodeBucket(previous[key], url)) {
+        if (!ids.has(record.id)) records.push(record);
+        else {
+          changed.push({url, id: record.id});
+          if (patch) records.push({...record, ...patch, updatedAt});
+        }
+      }
+      write[key] = {version: A.version, records};
+    }
+    if (changed.length) await browser.storage.local.set(write);
+    if (!patch && ui.source !== null) {
+      for (const [url, ids] of pages) sendTab(ui.source, {type: "ui.deleted", url, ids: [...ids]}).catch(() => {});
+    }
+    return {changed};
   }
 
   function sendTab(id, message) {
@@ -145,6 +190,9 @@
 
   async function handleUI(message, ui) {
     const url = ui.site?.url;
+    if (!ui.top && ["ui.note", "ui.delete", "ui.bulk"].includes(message.type) &&
+        !["annotations", "search"].includes(ui.site.panel)) return;
+    if (!ui.top && ["ui.create", "ui.reattach"].includes(message.type) && ui.site.panel !== "annotations") return;
     switch (message.type) {
       case "ui.data": {
         const stored = await browser.storage.local.get(null);
@@ -164,31 +212,46 @@
         await browser.storage.local.set({[siteKey(url)]: message.enabled});
         return {};
       case "ui.create": {
-        if (!url || (!ui.top && ui.site.panel !== "annotations") || !A.validNote(message.note)) return;
-        if (!(await enabled(url))) return error("Enable annotations for this site in Settings.");
-        const selection = await sendTab(ui.source, {type: "ui.selection", token: message.token});
-        if (!selection || selection.url !== url || !A.validAnchor(selection.anchor) ||
-            typeof selection.title !== "string") return error("Select page text before opening Annotations.");
+        const patch = A.changes(message.patch ?? {note: message.note});
+        if (!patch) return error("Check the note, tags, and mark.");
+        let selection;
+        try { selection = await currentSelection(ui, message.token); }
+        catch (problem) { return error(problem.message); }
         const now = new Date().toISOString();
         const record = {
           version: A.version, id: crypto.randomUUID(), url, title: selection.title.slice(0, 512),
-          anchor: selection.anchor, note: message.note, createdAt: now, updatedAt: now
+          anchor: selection.anchor, note: "", ...patch, createdAt: now, updatedAt: now
         };
         await save(url, [...await recordsFor(url), record]);
         // Clear the capture only after its record is stored.
         sendTab(ui.source, {type: "ui.saved", token: message.token}).catch(() => {});
         return {record};
       }
-      case "ui.note": {
+      case "ui.note":
+      case "ui.reattach": {
         const target = A.pageURL(message.url);
-        if (!target || !A.validID(message.id) || !A.validNote(message.note)) return;
+        if (!target || !A.validID(message.id)) return;
+        let patch;
+        if (message.type === "ui.reattach") {
+          if (target !== url) return error("Select text on the annotation’s original page.");
+          try {
+            const selection = await currentSelection(ui, message.token);
+            patch = {anchor: selection.anchor};
+          } catch (problem) { return error(problem.message); }
+        } else {
+          patch = A.changes(message.patch ?? {note: message.note});
+          if (!patch) return error("Check the note, tags, and mark.");
+        }
         const records = await recordsFor(target);
         const index = records.findIndex(record => record.id === message.id);
         if (index < 0) return error("This annotation no longer exists.");
-        records[index] = {...records[index], note: message.note, updatedAt: new Date().toISOString()};
+        records[index] = {...records[index], ...patch, updatedAt: new Date().toISOString()};
         await save(target, records);
+        if (message.type === "ui.reattach") sendTab(ui.source, {type: "ui.saved", token: message.token}).catch(() => {});
         return {};
       }
+      case "ui.bulk":
+        return bulk(message, ui);
       case "ui.delete": {
         const target = A.pageURL(message.url);
         if (!target || !A.validID(message.id)) return;

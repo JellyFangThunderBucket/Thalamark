@@ -158,6 +158,7 @@
 				000000000000000000000072,
 				000000000000000000000074,
 				000000000000000000000076,
+				000000000000000000000078,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -298,6 +299,7 @@
 				000000000000000000000073,
 				000000000000000000000075,
 				000000000000000000000077,
+				000000000000000000000079,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -653,6 +655,16 @@
 		000000000000000000000077 = {
 			isa = PBXBuildFile;
 			fileRef = 000000000000000000000076;
+		};
+		000000000000000000000078 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.javascript;
+			path = note-markdown.js;
+			sourceTree = "<group>";
+		};
+		000000000000000000000079 = {
+			isa = PBXBuildFile;
+			fileRef = 000000000000000000000078;
 		};
 	};
 	rootObject = 000000000000000000000001;
