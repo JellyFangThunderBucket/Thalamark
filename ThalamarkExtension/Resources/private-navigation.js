@@ -59,6 +59,8 @@ globalThis.PrivateNavigation = (() => {
         entry.trigger?.setAttribute("aria-expanded", "false");
         entry.node.remove();
         entry.cleanup?.();
+        for (const field of entry.node.querySelectorAll("input, textarea")) field.value = "";
+        entry.node.replaceChildren();
       }
     }
 
@@ -89,7 +91,18 @@ globalThis.PrivateNavigation = (() => {
     }
 
     function keyboard(event) {
-      if (!owner || root.querySelector("dialog[open]")) return;
+      if (!event.isTrusted || root.querySelector("dialog[open]")) return;
+      if (bar.contains(event.target)) {
+        const controls = [...buttons.values()];
+        const index = controls.indexOf(event.target);
+        const byKey = {ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: controls.length - 1};
+        if (index >= 0 && Object.hasOwn(byKey, event.key)) {
+          controls[(byKey[event.key] + controls.length) % controls.length].focus();
+          event.preventDefault();
+          return;
+        }
+      }
+      if (!owner) return;
       if (event.key === "Escape") {
         event.preventDefault();
         back();

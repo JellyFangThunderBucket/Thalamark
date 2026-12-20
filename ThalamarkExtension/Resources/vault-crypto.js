@@ -5,6 +5,7 @@ globalThis.VaultCrypto = (() => {
   const fileLimit = 25 * 1024 * 1024;
   const iterations = 600_000;
   const saltBytes = 16;
+  const keyBytes = 32;
   const ivBytes = 12;
   const tagBytes = 16;
   const metadataLimit = 32 * 1024;
@@ -30,22 +31,35 @@ globalThis.VaultCrypto = (() => {
   function random(length) { return crypto.getRandomValues(new Uint8Array(length)); }
 
   function validPassphrase(value) {
-    return typeof value === "string" && value.length <= 1024 &&
-      Array.from(value).length >= 16 && encoder.encode(value).length <= 1024;
+    if (typeof value !== "string" || value.length > 1024 || Array.from(value).length < 16) return false;
+    const encoded = encoder.encode(value);
+    try { return encoded.length <= 1024; }
+    finally { encoded.fill(0); }
   }
 
   async function derive(passphrase, salt) {
-    if (typeof passphrase !== "string" || passphrase.length === 0 || encoder.encode(passphrase).length > 1024) {
+    if (typeof passphrase !== "string" || passphrase.length === 0 || passphrase.length > 1024) {
       throw new Error("Enter the passphrase (up to 1,024 UTF-8 bytes).");
     }
     const input = encoder.encode(passphrase);
+    passphrase = "";
     try {
+      if (input.length > 1024) throw new Error("Enter the passphrase (up to 1,024 UTF-8 bytes).");
       const material = await crypto.subtle.importKey("raw", input, "PBKDF2", false, ["deriveKey"]);
       return await crypto.subtle.deriveKey({name: "PBKDF2", hash: "SHA-256", salt, iterations},
         material, {name: "AES-GCM", length: 256}, false, ["encrypt", "decrypt"]);
     } finally {
       input.fill(0);
     }
+  }
+
+  function newFileWrappingKey() {
+    return crypto.subtle.generateKey({name: "AES-GCM", length: 256}, false, ["encrypt", "decrypt"]);
+  }
+
+  function importFileKey(raw) {
+    if (raw.length !== keyBytes) throw new Error("The Archive file key is invalid.");
+    return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
   }
 
   async function seal(key, plaintext, aad) {
@@ -111,11 +125,13 @@ globalThis.VaultCrypto = (() => {
       if (!validMetadata(record) || record.size !== contents.length) throw new Error();
       return {record, contents};
     } catch {
+      plaintext?.fill(0);
       throw new Error("The transfer could not be authenticated. Check the transfer passphrase and file.");
     }
   }
 
-  return {version, fileLimit, saltBytes, transferLimit, ivBytes, tagBytes, validPassphrase, derive, seal, unseal,
+  return {version, fileLimit, saltBytes, keyBytes, transferLimit, ivBytes, tagBytes, validPassphrase, derive, seal, unseal,
+    newFileWrappingKey, importFileKey,
     aad, random, bytes, equalBytes, validID, validMetadata, safeMIME, openTransfer, encoder, decoder};
 })();
 

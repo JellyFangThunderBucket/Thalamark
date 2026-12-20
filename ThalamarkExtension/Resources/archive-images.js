@@ -4,9 +4,10 @@ globalThis.ArchiveImages = (() => {
   const U = ThalamarkUI;
   const types = new Set(["image/jpeg", "image/png", "image/gif", "image/webp", "image/avif", "image/heic", "image/heif"]);
 
-  async function thumbnail(bytes, mime, signal) {
+  async function thumbnail(source, signal) {
     const image = new Image();
-    const url = URL.createObjectURL(new Blob([bytes], {type: mime}));
+    const url = URL.createObjectURL(source);
+    const canvas = document.createElement("canvas");
     function release() {
       image.removeAttribute("src");
       URL.revokeObjectURL(url);
@@ -16,7 +17,6 @@ globalThis.ArchiveImages = (() => {
       image.src = url;
       await image.decode();
       if (signal.aborted) return;
-      const canvas = document.createElement("canvas");
       const scale = Math.min(1, 192 / Math.max(image.naturalWidth, image.naturalHeight));
       canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
       canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
@@ -25,6 +25,8 @@ globalThis.ArchiveImages = (() => {
     } finally {
       signal.removeEventListener("abort", release);
       release();
+      canvas.width = 0;
+      canvas.height = 0;
     }
   }
 
@@ -52,9 +54,9 @@ globalThis.ArchiveImages = (() => {
         observer.unobserve(target);
         const {image, file, placeholder} = targets.get(target);
         try {
-          const bytes = await read(file.id, signal);
-          if (!bytes || signal.aborted) continue;
-          const blob = await thumbnail(bytes, file.mime, signal);
+          const source = await read(file, signal);
+          if (!source || signal.aborted) continue;
+          const blob = await thumbnail(source, signal);
           if (!blob || signal.aborted) continue;
           const url = URL.createObjectURL(blob);
           urls.set(image, url);
@@ -88,6 +90,9 @@ globalThis.ArchiveImages = (() => {
     const title = U.element("h2", name);
     const stage = U.element("div");
     stage.className = "archive-image-stage";
+    stage.tabIndex = 0;
+    stage.setAttribute("role", "group");
+    stage.setAttribute("aria-label", "Image. Use arrow keys to pan when zoomed.");
     const notes = U.status();
     const image = U.element("img");
     image.alt = name;
@@ -125,6 +130,16 @@ globalThis.ArchiveImages = (() => {
       zoomOut.disabled = fit.disabled = image.hidden || scale <= 1;
       zoomIn.disabled = image.hidden || scale >= maxScale;
     }
+
+    stage.addEventListener("keydown", event => {
+      if (!event.isTrusted || scale <= 1) return;
+      const offset = {ArrowLeft: [32, 0], ArrowRight: [-32, 0], ArrowUp: [0, 32], ArrowDown: [0, -32]}[event.key];
+      if (!offset) return;
+      event.preventDefault();
+      x += offset[0];
+      y += offset[1];
+      paint();
+    });
 
     function zoom(next, before, after) {
       if (image.hidden) return;
@@ -169,16 +184,26 @@ globalThis.ArchiveImages = (() => {
       image.hidden = false;
       paint();
     });
-    image.addEventListener("error", () => { notes.textContent = "Safari could not display this image."; });
+    image.addEventListener("error", () => {
+      if (!url) return;
+      release();
+      notes.textContent = "Safari could not display this image.";
+    });
 
     const observer = new ResizeObserver(paint);
+    function release() {
+      if (url) URL.revokeObjectURL(url);
+      url = undefined;
+      image.removeAttribute("src");
+      image.hidden = true;
+    }
     function close() {
       if (!dialog.isConnected) return;
       observer.disconnect();
       points.clear();
-      image.removeAttribute("src");
-      if (url) URL.revokeObjectURL(url);
+      release();
       dialog.close();
+      dialog.replaceChildren();
       dialog.remove();
       onClose();
     }

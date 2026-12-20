@@ -13,7 +13,11 @@ Install upgrades in place with the same signing identity and bundle identifiers.
 1. Install the signed app. In **Settings → Apps → Safari → Extensions**, enable **Thalamark**.
 2. On an HTTP or HTTPS page, use Safari’s page menu to grant Thalamark persistent website access. Reload after changing website permissions.
 3. Choose Thalamark in Safari’s page menu to show or hide the activity bar. Open **Settings** in the bar to enable annotations for the current site.
-4. Select text and open **Annotations** to save a highlight, optionally with a note. The drawer lists page or all annotations and supports edits, deletion, and copyable plaintext JSON export.
+4. Select text and open **Annotations** to save a highlight. For each annotation, you can add a Markdown note, set tags, and choose an aqua, gold, or orange Solstice mark.
+
+**Search** finds words across all saved URLs, page titles, quotes, notes, and tags on this device. Put a phrase in quotation marks to search for it together. **Bulk actions** changes marks, replaces tags, or deletes selected annotations. **Export JSON** and **Export plain text** include all saved annotations. The JSON retains the anchor and metadata. The text export includes the original note text.
+
+Thalamark tries the saved quote and adjacent context first, then checks for whitespace-only changes. When a match is unclear, the annotation stays in the drawer as unresolved. Select the intended text on the original page and use **Edit annotation → Reattach to current selection**. Notes display basic Markdown headings, lists, emphasis, code, and HTTP(S) links. HTML appears as text and Markdown images do not load.
 
 The left activity bar keeps **Annotations**, **Search**, and **Settings** and adds:
 
@@ -32,21 +36,29 @@ Open **Search** and type the exact configured Archive name, including capitaliza
 
 Change the name from **Settings → Discovery name** in the unlocked Archive. The new exact name takes effect upon saving. The one-time setup in regular Settings stays hidden.
 
-Search runs in the extension origin. Discovery is a navigation preference. The passphrase authenticates access to the encrypted catalog and files. Typed queries stay within the extension, and the ordinary annotation index contains only annotation URLs, titles, quotes, and notes.
+Search runs in the extension origin. Discovery is a navigation preference. The passphrase authenticates access to the encrypted catalog and files. Typed queries stay within the extension. The ordinary annotation index contains annotation URLs, titles, quotes, notes, and tags.
 
-In **Files**, create folders or subfolders, switch between list and thumbnail views, and see each file’s size. Use **Rename or move** to change a file’s name or folder. Imports go to the open folder. Open an image’s **Preview** for a full-window view. Pinch to zoom, drag to pan, or use the zoom buttons. The Archive also previews text and supports individual downloads and deletion.
+In **Files**, create folders or subfolders, switch between list and thumbnail views, and see each file’s size. Use **Rename or move** for files, and **Folder settings → Rename or move folder** for folders. **Search Archive** filters the unlocked catalog by names, paths, and types across all folders. File contents stay out of the search index. Imports go to the open folder.
+
+Open an image’s **Preview** for a full-window view. Pinch to zoom, drag to pan, or use the zoom buttons and arrow keys. Text previews show up to 128 KiB of UTF-8 or BOM-marked UTF-16 as plain text. Prepared download links expire after 30 seconds. Closing a preview or locking the Archive clears the displayed contents and revokes its local object URLs.
 
 Files and Photos imports support up to 25 MiB per file. The selected file representation’s bytes are preserved. Photos can provide a representation that differs from the original asset. Downloading creates a plaintext copy.
 
 To finish a migration using an existing encrypted transfer, unlock the Archive, choose **Import native transfer**, and enter the transfer passphrase. Verify the imported file in Safari. The importer recognizes the existing `.palimpsest-transfer` format and preserves the original name, type, timestamp, and bytes under the Safari Archive key.
 
-## Storage and access
+## Security and threat model
 
-- The Safari Archive uses extension-origin IndexedDB. Web Crypto derives a nonextractable AES-256 key with PBKDF2-HMAC-SHA-256, 600,000 iterations, and a random salt. AES-GCM protects the catalog and files with fresh nonces and authenticated context. Encrypted catalog and file changes commit in one IndexedDB transaction.
-- Upgrading to v0.6 opens existing files at the top level. Names and folder assignments are part of the encrypted catalog, and organizing files keeps their existing encrypted contents. Vaults with folders require v0.6 or newer. Thumbnails are generated in the unlocked extension tab and cleared with the file view or when the Archive locks.
-- Archive authentication and file operations run only in the top-level extension workspace. The containing app has no Archive implementation, biometric permission, custom URL route, or native messaging bridge. The public drawer resource cannot mount Archive authentication. Its Search result uses a one-time routing receipt to open the top-level prompt.
-- The Archive locks after 60 seconds of inactivity, when the tab becomes hidden, when the page is left, or when the private workspace closes. The bottom bar is removed when the private session ends. If a native file picker hides the tab mid-import, unlock to finish importing the selected file. Locking clears displayed private state and revokes temporary preview and download URLs.
-- Use a regular Safari tab. Clearing extension data, reinstalling, changing signing identity, or losing the passphrase may make the Archive inaccessible. There is no passphrase reset or full-vault backup in v0.3.
+- Everything lives in the local Safari profile. Thalamark has no accounts, cloud sync, telemetry, or passphrase recovery. Safari’s ordinary extension storage holds annotations, bookmarks, site preferences, and the discovery name. Anyone with access to that profile can read those items. Archive search and file names stay inside the authenticated workspace.
+- The Archive uses Web Crypto and extension-origin IndexedDB. PBKDF2-HMAC-SHA-256 derives a non-extractable AES-256 catalog key with 600,000 iterations and a random salt. This release keeps the same KDF cost. AES-GCM uses fresh nonces and authenticated catalog revisions and file IDs. Catalog, file, and key changes commit together in one IndexedDB transaction. Stale or inconsistent transactions fail closed.
+- Files imported in v0.7 get individual AES-256 data keys. A separate non-extractable wrapping key in IndexedDB protects each data key inside the encrypted catalog. Deleting a new file removes the ciphertext and its wrapping key together. Earlier files still use their original encryption and have ordinary authenticated deletion. Browser storage remnants, device backups, copies of the original key material, and plaintext downloads are outside the app’s erasure guarantee.
+- Authentication, catalog access, and file operations run only in the top-level Thalamark workspace. The Safari drawer only handles the discovery name and can request a one-time workspace launch. The containing app provides installation instructions and has no native Archive bridge.
+- The default inactivity lock is 60 seconds. **Archive Settings → Inactivity lock** can shorten it to 30 or 15 seconds. Hiding or leaving the tab, closing the workspace, and manual Lock still lock immediately. Locking releases key references, clears private UI, aborts pending storage access, and revokes preview, thumbnail, and download URLs. Mutable plaintext buffers are zeroed when released. Safari controls garbage collection, decoded image memory, system snapshots, and copies outside the extension.
+- A system file picker can hide the Archive tab. If a selection arrives from that open picker after the tab locks, unlock again to import it. Thalamark keeps the user-selected file handle for up to two minutes and reads it only after authentication.
+- The Archive protects local stored content while locked. Someone using an unlocked Safari session can see what is on screen. A compromised device or browser is outside the Archive’s threat model. Clearing Safari extension data, reinstalling, changing signing identity, or losing the passphrase can permanently prevent access.
+
+### Archive format and upgrades
+
+Version 0.7 opens the existing flat and foldered catalog formats in place. Existing file ciphertext, folder placement, and bundle identifiers are preserved. The first newly protected import or saved shorter inactivity setting writes an authenticated v2 catalog using the same IndexedDB database. A v2 catalog requires Thalamark 0.7 or newer. Native encrypted transfers still import through **Import native transfer**.
 
 ## Build and verify
 
@@ -56,4 +68,4 @@ The shared Xcode project and scheme are **Thalamark**. The app and embedded exte
 - On macOS with Xcode, run `scripts/build-ipa.sh`. The verified unsigned arm64 device package is `build/Thalamark.ipa` with its SHA-256 checksum.
 - GitHub Actions builds for iOS Simulator and uploads the device IPA as the `Thalamark-unsigned` artifact. A version tag publishes `Thalamark.ipa` and `Thalamark.ipa.sha256` on its matching release. Sign the app and its embedded Safari extension with compatible identities before installing.
 
-Physical-device checks remain pending for Safari’s system share sheet, file pickers, drawer resizing and image pinch gestures, keyboard and rotation layout, and data persistence across an in-place Signulous upgrade on iPhone 17 Pro Max with iOS 27.
+Physical-device checks remain pending for Safari’s system share sheet, file pickers, drawer resizing and image pinch gestures, keyboard and rotation layout, persistence of per-file CryptoKeys in Safari, and an in-place Signulous upgrade on iPhone 17 Pro Max with iOS 27.
