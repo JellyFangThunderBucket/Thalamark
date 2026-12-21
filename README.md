@@ -1,4 +1,12 @@
-# Thalamark
+<p align="center">
+  <img src="./Thalamark.png" alt="Thalamark" width="180">
+</p>
+
+<h1 align="center">Thalamark</h1>
+
+<p align="center">
+  <i>Your private margin.</i>
+</p>
 
 Thalamark adds local highlights and notes to webpages in Safari. The name joins the Greek *thalamos* (inner chamber) with *mark* (annotation or inscription). Its symbol pairs an open margin with a single inscription stroke. The app and extension use the fixed Solstice palette. The original mark uses the same palette on the iOS icon and in Safari.
 
