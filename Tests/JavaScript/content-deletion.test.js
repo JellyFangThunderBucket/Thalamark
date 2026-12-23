@@ -14,7 +14,7 @@ const records = ["00000000-0000-4000-8000-000000000000", "11111111-1111-4111-811
 
 function node(connected = false) {
   return {
-    style: {}, parentNode: null, children: [],
+    style: {setProperty() {}}, parentNode: null, children: [],
     get isConnected() { return connected || this.parentNode?.isConnected === true; },
     get childElementCount() { return this.children.length; },
     setAttribute() {},
@@ -47,10 +47,14 @@ async function fixture({fallback = false} = {}) {
   const timers = [];
   const highlights = new Map();
   const shells = [];
+  const launchers = [];
   const hooks = {};
+  let nativeSelection = null;
+  let selectionClears = 0;
   const document = {
     body: node(), documentElement: node(true), createElement: () => node(),
-    addEventListener() {}, getSelection: () => null
+    addEventListener: (event, callback) => events.set(event, callback),
+    getSelection: () => nativeSelection
   };
   const window = {};
   window.top = window;
@@ -61,6 +65,7 @@ async function fixture({fallback = false} = {}) {
     CSS: {highlights}, Highlight: fallback ? undefined : Set,
     Solstice: {tokens: {active: "#9DD9D2"}},
     setTimeout(callback) { timers.push(callback); }, clearTimeout() {}, setInterval() {},
+    requestAnimationFrame() { return 1; },
     addEventListener(type, callback) { events.set(type, callback); },
     MutationObserver: class { observe() {} disconnect() {} },
     Activity: {
@@ -68,11 +73,14 @@ async function fixture({fallback = false} = {}) {
       create() {
         const shell = node();
         shells.push(shell);
-        return {shell, show() {}};
+        const launcher = {shell, expanded: false, show() {}, expand(value) { this.expanded = value; }};
+        launchers.push(launcher);
+        return launcher;
       }
     },
     Anchors: {
       makeIndex: () => ({text: "ab"}),
+      capture: (_, range) => range.toString() === "a" ? records[0].anchor : null,
       resolver: () => anchor => ({start: anchor.start}),
       ranges: (_, position) => fallback
         ? [{getClientRects: () => [{left: 4, top: 4, right: 24, bottom: 24, width: 20, height: 20}]}]
@@ -89,10 +97,19 @@ async function fixture({fallback = false} = {}) {
   }
   const settle = () => new Promise(setImmediate);
   await settle();
-  return {document, events, timers, hooks, shells, location, settle,
+  return {document, events, timers, hooks, shells, launchers, location, settle,
     ranges: () => [...(highlights.get("thalamark-annotations") ?? [])],
     colors: highlights,
-    setLoad: callback => { load = callback; }
+    setLoad: callback => { load = callback; },
+    clearCount: () => selectionClears,
+    chooseSelection(value) {
+      const text = {isConnected: true};
+      const range = {startContainer: text, startOffset: 0, endContainer: text, endOffset: 1,
+        cloneRange() { return {...this}; }, toString() { return "a"; }};
+      nativeSelection = value ? {rangeCount: 1, isCollapsed: false, getRangeAt: () => range,
+        removeAllRanges() { selectionClears++; }} : null;
+      events.get("selectionchange")();
+    }
   };
 }
 
@@ -166,4 +183,20 @@ test("changing a saved mark replaces the old highlight immediately and bulk dele
   assert.deepEqual([...colors.get("thalamark-annotations")], [1]);
   await hooks.message({type: "ui.deleted", url, ids: [first.id, records[1].id]}, extension);
   assert.equal(colors.size, 0);
+});
+
+test("native selection collapses the tools while retaining the selection for a reopened composer", async () => {
+  const {hooks, launchers, chooseSelection, clearCount} = await fixture();
+  await hooks.message({type: "ui.toggle"}, extension);
+  const [launcher] = launchers;
+  assert.equal(launcher.expanded, false);
+  launcher.expand(true);
+  chooseSelection(true);
+  assert.equal(launcher.expanded, false);
+  assert.equal(launcher.shell.isConnected, true);
+  await hooks.message({type: "ui.saved"}, extension);
+  assert.equal(clearCount(), 0);
+  chooseSelection(false);
+  const capture = await hooks.message({type: "ui.selection"}, extension);
+  assert.deepEqual(capture.anchor, records[0].anchor);
 });

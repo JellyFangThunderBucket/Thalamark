@@ -53,6 +53,7 @@ globalThis.ThalamarkUI = (() => {
 
   function mount(root, panel, options) {
     if (PageTools.pagePanels.has(panel) || panel === "bookmarks") return BrowsingToolsUI.mount(root, panel, options);
+    if (Object.hasOwn(A.composerStyles, panel)) return AnnotationComposer.mount(root, panel, options);
     const {request, embedded, openArchive, notice} = options;
     const report = status();
     report.textContent = notice ?? "";
@@ -74,7 +75,7 @@ globalThis.ThalamarkUI = (() => {
     let bulk;
     let bulkCount;
     let more;
-    let captureControls;
+    let hand;
     let siteControls;
     let archiveSetup;
     let lookupTimer;
@@ -96,9 +97,15 @@ globalThis.ThalamarkUI = (() => {
       if (disposed || requested !== revision) return;
       data = latest;
       if (panel === "settings") {
+        hand.value = latest.hand;
+        hand.disabled = false;
         drawSite();
         drawArchiveSetup();
       } else {
+        for (const [id, raw] of Object.entries(latest.drafts ?? {})) {
+          const saved = AnnotationDrafts.decode(raw);
+          if (saved && !edits.has(id)) edits.set(id, saved);
+        }
         drawList();
       }
     }
@@ -146,6 +153,7 @@ globalThis.ThalamarkUI = (() => {
       feedback.textContent = "";
       try {
         await request("ui.delete", {url: record.url, id: record.id});
+        clearEdit(record.id).catch(() => {});
         edits.delete(record.id);
         selected.delete(record.id);
         if (disposed) return;
@@ -166,20 +174,6 @@ globalThis.ThalamarkUI = (() => {
       }
     }
 
-    function markSelect(value = "aqua", unchanged = false) {
-      const field = element("select");
-      field.setAttribute("aria-label", "Mark");
-      const choices = Object.entries(A.marks);
-      if (unchanged) choices.unshift(["", "Keep current marks"]);
-      for (const [id, name] of choices) {
-        const option = element("option", name);
-        option.value = id;
-        field.append(option);
-      }
-      field.value = value;
-      return field;
-    }
-
     function tagsInput(value = []) {
       const field = input("text", A.tagLimit * (A.tagLength + 2));
       field.value = value.join(", ");
@@ -190,6 +184,20 @@ globalThis.ThalamarkUI = (() => {
       const tags = A.normalizeTags(field.value.split(",").map(tag => tag.trim()).filter(Boolean));
       if (!tags) throw new Error("Use up to " + A.tagLimit + " tags of " + A.tagLength + " characters each.");
       return tags;
+    }
+
+    function clearEdit(id) {
+      const draft = edits.get(id);
+      return draft ? AnnotationDrafts.clear(A.draftKey(id, true), draft.stamp) : Promise.resolve();
+    }
+
+    function remember(id, key, value) {
+      const fields = {...edits.get(id)?.fields, [key]: value};
+      const {draft, saved} = AnnotationDrafts.write(A.draftKey(id, true), {fields});
+      edits.set(id, {...draft, saved});
+      saved.catch(() => {
+        if (!disposed && edits.get(id)?.stamp === draft.stamp) report.textContent = "This edit draft could not be saved locally.";
+      });
     }
 
     function updateBulkCount() {
@@ -220,7 +228,8 @@ globalThis.ThalamarkUI = (() => {
     function bulkControls() {
       const box = element("details");
       bulkCount = status();
-      const mark = markSelect("", true);
+      const mark = AnnotationComposer.choice(ThalamarkUI, {"": "Keep current colors", ...A.marks}, "", "Color");
+      const style = AnnotationComposer.choice(ThalamarkUI, {"": "Keep current styles", ...A.styles}, "", "Style");
       const tags = tagsInput();
       const replace = input("checkbox");
       const remove = element("details");
@@ -229,8 +238,9 @@ globalThis.ThalamarkUI = (() => {
         const patch = {};
         if (!removeSelected) {
           if (mark.value) patch.mark = mark.value;
+          if (style.value) patch.style = style.value;
           if (replace.checked) patch.tags = tagsFrom(tags);
-          if (!Object.keys(patch).length) throw new Error("Choose a mark or select Replace tags.");
+          if (!Object.keys(patch).length) throw new Error("Choose a style or color, or select Replace tags.");
         }
         const entries = [...selected].map(([id, url]) => ({id, url}));
         const {changed} = await request("ui.bulk", {entries, patch, remove: removeSelected});
@@ -239,7 +249,10 @@ globalThis.ThalamarkUI = (() => {
         if (removeSelected) {
           revision++;
           data.records = data.records.filter(record => !affected.has(record.id));
-          for (const id of affected) edits.delete(id);
+          for (const id of affected) {
+            clearEdit(id).catch(() => {});
+            edits.delete(id);
+          }
         }
         selected.clear();
         remove.open = false;
@@ -250,7 +263,7 @@ globalThis.ThalamarkUI = (() => {
       remove.append(element("summary", "Delete selected"),
         button("Confirm bulk deletion", () => act(() => apply(true)), "important"),
         button("Cancel", () => { remove.open = false; }));
-      box.append(element("summary", "Bulk actions"), bulkCount, label("Mark", mark),
+      box.append(element("summary", "Bulk actions"), bulkCount, label("Style", style), label("Color", mark),
         label("Replace tags", replace), label("New tags, separated by commas", tags),
         button("Apply to selected", () => act(() => apply(false))), remove);
       box.addEventListener("toggle", () => {
@@ -265,7 +278,6 @@ globalThis.ThalamarkUI = (() => {
 
     function drawList() {
       for (const update of exports) update();
-      if (captureControls) captureControls.hidden = !data.enabled || !data.url;
       if (scope) {
         scope.options[0].disabled = !data.url;
         if (!data.url) scope.value = "all";
@@ -292,7 +304,8 @@ globalThis.ThalamarkUI = (() => {
         item.tabIndex = -1;
         const quote = element("blockquote", record.anchor.exact);
         quote.dataset.mark = record.mark ?? "aqua";
-        const details = [A.marks[quote.dataset.mark] + " mark", ...(record.tags ?? [])];
+        quote.dataset.style = record.style ?? "highlight";
+        const details = [A.styles[quote.dataset.style] + " · " + A.marks[quote.dataset.mark], ...(record.tags ?? [])];
         if (bulk.open) {
           const checkbox = input("checkbox");
           checkbox.checked = selected.has(record.id);
@@ -323,33 +336,40 @@ globalThis.ThalamarkUI = (() => {
         const edit = element("details");
         edit.className = "annotation-edit";
         edit.open = open.has(record.id);
-        const draft = edits.get(record.id) ?? {};
-        const remember = (key, value) => edits.set(record.id, {...edits.get(record.id), [key]: value});
+        const draft = edits.get(record.id)?.fields ?? {};
         const note = element("textarea");
         note.maxLength = A.noteLimit;
         note.rows = 2;
         note.value = draft.note ?? record.note;
         note.dataset.field = "note";
-        note.addEventListener("input", () => remember("note", note.value));
+        note.addEventListener("input", () => remember(record.id, "note", note.value));
         const tags = tagsInput(record.tags);
         tags.dataset.field = "tags";
         if (draft.tags !== undefined) tags.value = draft.tags;
-        tags.addEventListener("input", () => remember("tags", tags.value));
-        const mark = markSelect(draft.mark ?? record.mark);
+        tags.addEventListener("input", () => remember(record.id, "tags", tags.value));
+        const mark = AnnotationComposer.choice(ThalamarkUI, A.marks, draft.mark ?? record.mark ?? "aqua", "Color");
         mark.dataset.field = "mark";
-        mark.addEventListener("change", () => remember("mark", mark.value));
-        const save = button("Save note", () => act(async () => {
-          const patch = {...edits.get(record.id)};
+        mark.addEventListener("change", () => remember(record.id, "mark", mark.value));
+        const style = AnnotationComposer.choice(ThalamarkUI, A.styles, draft.style ?? record.style ?? "highlight", "Style");
+        style.dataset.field = "style";
+        style.addEventListener("change", () => remember(record.id, "style", style.value));
+        const save = button("Save annotation", () => act(async () => {
+          const submitted = edits.get(record.id);
+          const patch = {...submitted?.fields};
           if (patch.tags !== undefined) patch.tags = tagsFrom(tags);
+          await submitted?.saved?.catch(() => {});
           if (Object.keys(patch).length) await request("ui.note", {url: record.url, id: record.id, patch});
-          edits.delete(record.id);
+          if (submitted && edits.get(record.id) === submitted) {
+            await clearEdit(record.id).catch(() => {});
+            if (edits.get(record.id) === submitted) edits.delete(record.id);
+          }
           await refresh();
           return "Annotation saved.";
         }));
         save.dataset.field = "save";
         edit.append(element("summary", "Edit annotation"), label("Note", note),
-          label("Tags, separated by commas", tags), label("Mark", mark), save);
-        if (panel === "annotations" && record.url === data.url && data.enabled) {
+          label("Tags, separated by commas", tags), label("Style", style), label("Color", mark), save);
+        if (panel === "notebook" && record.url === data.url && data.enabled) {
           edit.append(button("Reattach to current selection", () => act(async () => {
             await request("ui.reattach", {url: record.url, id: record.id});
             await refresh();
@@ -432,7 +452,7 @@ globalThis.ThalamarkUI = (() => {
       archiveSetup.append(form);
     }
 
-    if (panel === "annotations" || panel === "search") {
+    if (panel === "notebook" || panel === "search") {
       list.tabIndex = -1;
       bulk = bulkControls();
       more = button("Show more annotations", () => {
@@ -443,29 +463,7 @@ globalThis.ThalamarkUI = (() => {
       more.hidden = true;
     }
 
-    if (panel === "annotations") {
-      captureControls = element("div");
-      captureControls.hidden = true;
-      const note = element("textarea");
-      note.maxLength = A.noteLimit;
-      note.rows = 2;
-      const tags = tagsInput();
-      const mark = markSelect();
-      const style = element("details");
-      style.append(element("summary", "Tags and mark"), label("Tags, separated by commas", tags), label("Mark", mark));
-      function create(text) {
-        return act(async () => {
-          const patch = {note: text, tags: tagsFrom(tags), mark: mark.value};
-          await request("ui.create", {patch});
-          note.value = "";
-          tags.value = "";
-          await refresh();
-          return "Highlight saved.";
-        });
-      }
-      captureControls.append(button("Highlight selection", () => create(""), "primary"),
-        label("New note", note), style, button("Save highlight and note", () => create(note.value), "primary"));
-      controls.append(captureControls);
+    if (panel === "notebook") {
       scope = element("select");
       for (const [value, text] of [["page", "Page annotations"], ["all", "All annotations"]]) {
         const option = element("option", text);
@@ -502,16 +500,37 @@ globalThis.ThalamarkUI = (() => {
     } else {
       siteControls = element("div");
       archiveSetup = element("div");
+      hand = AnnotationComposer.choice(ThalamarkUI, {left: "Left-handed", right: "Right-handed"}, "left", "Launcher position");
+      hand.disabled = true;
+      hand.addEventListener("change", () => act(async () => {
+        const saved = data.hand;
+        try {
+          await request("ui.hand", {hand: hand.value});
+          data.hand = hand.value;
+          return "Launcher position saved.";
+        } catch (error) {
+          hand.value = saved;
+          throw error;
+        }
+      }));
+      const other = element("details");
+      other.append(element("summary", "Other tools"));
+      for (const [id, name] of Object.entries(PageTools.extra)) {
+        other.append(button(name, () => act(() => request("ui.openExtra", {panel: id}).then(() => "Opened in a Thalamark tab."))));
+      }
       const privacy = element("details");
       privacy.append(element("summary", "Privacy and storage"),
         element("p", "Annotations and bookmarks live in this Safari profile. Anyone with access to the profile can read them. Copies and exports are plaintext."),
         element("p", "Thalamark uses no accounts, sync, or telemetry. Access to Safari and the device is part of your privacy boundary."));
-      controls.append(siteControls, archiveSetup, privacy);
+      controls.append(label("Launcher position", hand), siteControls, other, archiveSetup, privacy);
     }
 
     function watch(changes, area) {
       if (area !== "local") return;
       const configurationChanged = Object.hasOwn(changes, "archive-discovery:v1");
+      if (hand && data && Object.hasOwn(changes, A.handKey)) {
+        data.hand = hand.value = A.validHand(changes[A.handKey].newValue) ? changes[A.handKey].newValue : "left";
+      }
       if (panel === "search" && configurationChanged) findArchive();
       const updates = panel === "settings" ? [] : Object.entries(changes).filter(([key]) => key.startsWith(A.pagePrefix));
       if (data && updates.length) {

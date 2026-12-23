@@ -1,10 +1,23 @@
 "use strict";
 
 globalThis.Activity = (() => {
-  const panels = PageTools.panels;
+  const P = globalThis.PageTools ?? require("./page-tools.js");
+  if (!globalThis.Solstice) require("./solstice.js");
+  const panels = P.panels;
+  const primary = P.primary;
+  const A = AnnotationData;
+  const minimumDrawer = 128;
+  const railWidth = 46;
+  const oppositeSpace = 58;
+  const keyboardStep = 16;
+  const selectionPadding = 16;
   const widthKey = "drawer-width:v1";
   const paths = {
     annotations: ["M6 3h9l4 4v14H6z", "M14 3v5h5", "M9 12h7m-7 4h7"],
+    thalamark: ["M51 36H39L34 38 31 42V84L33 89 38 92H66", "M58 73 94 37"],
+    highlight: ["m4 15 10-10 5 5L9 20H4z", "m12 7 5 5", "M4 22h16"],
+    underline: ["M6 4v8a6 6 0 0 0 12 0V4M4 21h16"],
+    notebook: ["M5 4h14v17H5z", "M9 4v17m3-12h4m-4 4h4"],
     search: ["M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13z", "m16 16 4 4"],
     share: ["M12 16V3m-4 4 4-4 4 4", "M6 12H4v8h16v-8h-2"],
     bookmarks: ["M7 4h10v16l-5-4-5 4z"],
@@ -37,25 +50,65 @@ globalThis.Activity = (() => {
       --thalamark-active: var(--solstice-active);
     }
     .thalamark-shell {
-      display: flex;
-      height: 100%;
-      box-sizing: border-box;
-      background: var(--solstice-paper);
-      border-inline-end: 1px solid var(--thalamark-rule);
+      --thalamark-rail: 46px;
+      --thalamark-launch-size: 48px;
+      --thalamark-gap: 8px;
+      --thalamark-left: calc(env(safe-area-inset-left, 0px) + var(--thalamark-gap));
+      --thalamark-right: calc(env(safe-area-inset-right, 0px) + var(--thalamark-gap));
+      --thalamark-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--thalamark-gap) + var(--thalamark-selection-lift, 0px));
+      --thalamark-available-height: calc(100% - env(safe-area-inset-top, 0px) - var(--thalamark-bottom) - var(--thalamark-gap));
+      position: absolute;
+      inset: 0;
+      direction: ltr;
+      pointer-events: none;
     }
-    .thalamark-shell[hidden], .thalamark-drawer[hidden] { display: none !important; }
-    .thalamark-rail {
-      flex: 0 0 46px;
-      width: 46px;
+    .thalamark-shell [hidden], .thalamark-shell[hidden] { display: none !important; }
+    .thalamark-launcher, .thalamark-rail {
+      position: absolute;
       box-sizing: border-box;
+      left: var(--thalamark-left);
+      border: 1px solid var(--thalamark-rule);
+      background: var(--thalamark-surface);
+      box-shadow: 0 4px 14px color-mix(in srgb, var(--solstice-structure) 17%, transparent);
+      pointer-events: auto;
+    }
+    .thalamark-shell[data-hand="right"] :is(.thalamark-launcher, .thalamark-rail) {
+      left: auto;
+      right: var(--thalamark-right);
+    }
+    .thalamark-launcher {
+      display: grid;
+      place-items: center;
+      bottom: var(--thalamark-bottom);
+      width: var(--thalamark-launch-size);
+      height: var(--thalamark-launch-size);
+      min-height: 0;
+      margin: 0;
+      padding: 0;
+      border-radius: 15px;
+      color: inherit;
+      cursor: pointer;
+      touch-action: manipulation;
+      -webkit-touch-callout: none;
+    }
+    .thalamark-launcher svg { width: 24px; height: 24px; }
+    .thalamark-launcher[data-selection-blocked] { visibility: hidden; pointer-events: none; }
+    .thalamark-launcher[aria-expanded="true"], .thalamark-launcher:active { background: var(--thalamark-active); }
+    .thalamark-rail {
+      bottom: calc(var(--thalamark-bottom) + var(--thalamark-launch-size) + var(--thalamark-gap));
+      width: var(--thalamark-launch-size);
+      max-height: calc(var(--thalamark-available-height) - var(--thalamark-launch-size) - var(--thalamark-gap));
       display: flex;
       flex-direction: column;
       padding-block: 2px;
       overflow: auto;
       scrollbar-width: none;
       overscroll-behavior: contain;
-      background: var(--thalamark-surface);
+      border-radius: 13px;
+      transform: translateY(var(--thalamark-rail-travel, 0px));
+      opacity: var(--thalamark-rail-opacity, 1);
     }
+    .thalamark-rail[inert] { pointer-events: none; }
     .thalamark-rail button {
       flex: 0 0 44px;
       width: 100%;
@@ -72,52 +125,66 @@ globalThis.Activity = (() => {
       font: inherit;
       cursor: pointer;
       touch-action: manipulation;
+      -webkit-touch-callout: none;
     }
-    .thalamark-rail button svg { display: block; width: 19px; height: 19px; }
-    .thalamark-rail button[aria-expanded="true"] {
+    .thalamark-rail button svg { display: block; width: 20px; height: 20px; }
+    .thalamark-rail button[aria-expanded="true"], .thalamark-rail button:active {
       background: var(--thalamark-active);
       box-shadow: inset 2px 0 currentColor;
     }
-    @media (hover: hover) {
-      .thalamark-rail button:hover { background: var(--thalamark-active); }
+    .thalamark-shell[data-hand="right"] .thalamark-rail button[aria-expanded="true"] {
+      box-shadow: inset -2px 0 currentColor;
     }
-    .thalamark-rail button:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
-    .thalamark-rail .thalamark-dismiss { margin-top: auto; }
+    @media (hover: hover) {
+      .thalamark-rail button:hover, .thalamark-launcher:hover { background: var(--thalamark-active); }
+    }
+    .thalamark-shell button:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
     .thalamark-separator {
       flex: 0 0 1px;
-      margin: 2px 11px;
+      margin: 2px 10px;
       background: var(--thalamark-rule);
     }
-    .thalamark-drawer-track { position: relative; flex: 0 0 auto; height: 100%; }
-    .thalamark-drawer-track.is-reader { flex: 1 1 auto; min-inline-size: 0; }
+    .thalamark-drawer-track {
+      --thalamark-drawer-side: 1;
+      position: absolute;
+      bottom: var(--thalamark-bottom);
+      left: calc(var(--thalamark-left) + var(--thalamark-launch-size) + var(--thalamark-gap));
+      height: var(--thalamark-available-height);
+      pointer-events: none;
+      transform: var(--thalamark-drawer-transform, none);
+      opacity: var(--thalamark-drawer-opacity, 1);
+    }
+    .thalamark-shell[data-hand="right"] .thalamark-drawer-track {
+      --thalamark-drawer-side: -1;
+      right: calc(var(--thalamark-right) + var(--thalamark-launch-size) + var(--thalamark-gap));
+      left: auto;
+    }
+    @media (min-width: 820px) {
+      .thalamark-drawer-track { height: min(620px, var(--thalamark-available-height)); }
+    }
     .thalamark-drawer {
       box-sizing: border-box;
-      inline-size: 0;
-      min-inline-size: 0;
+      inline-size: var(--thalamark-drawer-width, 38vw);
       height: 100%;
-      padding-inline: 0;
-      overflow: hidden;
+      padding: 0;
+      overflow: auto;
       overscroll-behavior: contain;
       color: var(--solstice-structure);
       background: var(--solstice-paper);
-      opacity: 0;
+      border: 1px solid var(--thalamark-rule);
+      border-radius: 14px;
+      box-shadow: 0 5px 18px color-mix(in srgb, var(--solstice-structure) 13%, transparent);
       pointer-events: none;
-      transition: inline-size 190ms cubic-bezier(.2,.8,.2,1), opacity 140ms ease;
     }
-    .thalamark-drawer.is-open {
-      inline-size: var(--thalamark-drawer-width, 38vw);
-      overflow: auto;
-      opacity: 1;
-      pointer-events: auto;
-      box-shadow: inset 1px 0 var(--thalamark-rule);
+    .thalamark-drawer.is-open { pointer-events: auto; }
+    .thalamark-drawer.is-open.drawer-body { padding: 10px; }
+    .thalamark-drawer.is-open.thalamark-reader {
+      inline-size: calc(var(--thalamark-viewport-width, 100vw) - var(--thalamark-left) - var(--thalamark-right) - var(--thalamark-launch-size) - var(--thalamark-gap));
     }
-    .thalamark-drawer.is-open.drawer-body { padding-inline: 8px; }
-    .thalamark-drawer.is-open.thalamark-reader { inline-size: 100%; }
-    .thalamark-drawer-track.is-resizing .thalamark-drawer { transition: none; }
     .thalamark-resize {
       position: absolute;
       z-index: 1;
-      inset-inline-end: -28px;
+      right: -28px;
       top: calc(50% - 24px);
       width: 44px;
       height: 48px;
@@ -125,8 +192,9 @@ globalThis.Activity = (() => {
       touch-action: none;
       user-select: none;
       -webkit-user-select: none;
+      pointer-events: auto;
     }
-    .thalamark-resize[hidden] { display: none; }
+    .thalamark-shell[data-hand="right"] .thalamark-resize { left: -28px; right: auto; }
     .thalamark-resize::before {
       content: "";
       position: absolute;
@@ -137,6 +205,7 @@ globalThis.Activity = (() => {
       border-radius: 4px;
       box-shadow: inset 4px 0 var(--thalamark-rule);
     }
+    .thalamark-shell[data-hand="right"] .thalamark-resize::before { left: auto; right: 11px; }
     .thalamark-resize:is(:focus-visible, :active)::before {
       background: var(--thalamark-active);
       outline: 2px solid currentColor;
@@ -160,9 +229,6 @@ globalThis.Activity = (() => {
       font: inherit;
       touch-action: manipulation;
     }
-    @media (prefers-reduced-motion: reduce) {
-      .thalamark-drawer { transition: none; }
-    }
     @media (prefers-contrast: more) {
       :host, .thalamark-shell { --thalamark-rule: var(--solstice-structure); }
       .thalamark-rail button[aria-expanded="true"] { outline: 1px solid currentColor; outline-offset: -3px; }
@@ -171,11 +237,11 @@ globalThis.Activity = (() => {
 
   function icon(name) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("viewBox", name === "thalamark" ? "21 20 85 85" : "0 0 24 24");
     svg.setAttribute("aria-hidden", "true");
     svg.setAttribute("fill", "none");
     svg.setAttribute("stroke", "currentColor");
-    svg.setAttribute("stroke-width", "1.6");
+    svg.setAttribute("stroke-width", name === "thalamark" ? "11" : "1.6");
     svg.setAttribute("stroke-linejoin", "round");
     svg.setAttribute("stroke-linecap", "round");
     for (const line of paths[name]) {
@@ -198,7 +264,7 @@ globalThis.Activity = (() => {
     }
   }
 
-  function resizeHandle(shell, track, drawer) {
+  function resizeHandle(shell, drawer) {
     const handle = document.createElement("div");
     handle.className = "thalamark-resize";
     handle.hidden = true;
@@ -250,7 +316,6 @@ globalThis.Activity = (() => {
       const {id, startWidth} = drag;
       drag = undefined;
       if (handle.hasPointerCapture(id)) handle.releasePointerCapture(id);
-      track.classList.remove("is-resizing");
       if (commit && width !== startWidth) save();
       else paint();
     }
@@ -260,11 +325,10 @@ globalThis.Activity = (() => {
       event.preventDefault();
       handle.setPointerCapture(event.pointerId);
       drag = {id: event.pointerId, x: event.clientX, startWidth: width};
-      track.classList.add("is-resizing");
     });
     handle.addEventListener("pointermove", event => {
       if (!event.isTrusted || event.pointerId !== drag?.id) return;
-      paint(drag.startWidth + event.clientX - drag.x);
+      paint(drag.startWidth + drawerDelta(shell.dataset.hand, event.clientX - drag.x));
     });
     handle.addEventListener("pointerup", event => {
       if (event.isTrusted && event.pointerId === drag?.id) end(true);
@@ -276,7 +340,8 @@ globalThis.Activity = (() => {
     }
     handle.addEventListener("keydown", event => {
       if (!event.isTrusted) return;
-      const target = {ArrowLeft: width - 16, ArrowRight: width + 16, Home: min, End: max};
+      const step = drawerDelta(shell.dataset.hand, keyboardStep);
+      const target = {ArrowLeft: width - step, ArrowRight: width + step, Home: min, End: max};
       if (!Object.hasOwn(target, event.key)) return;
       event.preventDefault();
       const previous = width;
@@ -285,10 +350,11 @@ globalThis.Activity = (() => {
     });
     return {
       handle,
+      cancel() { end(false); },
       resize(viewportWidth) {
         available = viewportWidth;
-        max = Math.max(0, Math.floor(available - 46 - Math.max(54, available * .16)));
-        min = Math.min(128, max);
+        max = Math.max(0, Math.floor(available - railWidth - Math.max(oppositeSpace, available * .16)));
+        min = Math.min(minimumDrawer, max);
         end(false);
         paint();
         handle.setAttribute("aria-valuemin", min);
@@ -301,16 +367,93 @@ globalThis.Activity = (() => {
     };
   }
 
-  function create(drawer, {onSelect, onDismiss}) {
+  function drawerDelta(hand, movement) { return hand === "right" ? -movement : movement; }
+
+  function selectionClearance(button, handles, limit) {
+    let top = button.top;
+    const height = button.bottom - button.top;
+    const relevant = handles.filter(rect => rect.right + selectionPadding > button.left &&
+      rect.left - selectionPadding < button.right).sort((a, b) => b.top - a.top);
+    for (const rect of relevant) {
+      if (rect.bottom + selectionPadding > top && rect.top - selectionPadding < top + height) {
+        top = rect.top - selectionPadding - height;
+      }
+    }
+    return {lift: Math.max(0, button.top - Math.max(limit, top)), blocked: top < limit};
+  }
+
+  function springStep(position, velocity, target, sinceLastFrame) {
+    const duration = Math.min(.032, Math.max(0, sinceLastFrame)) / 4;
+    for (let step = 0; step < 4; step++) {
+      velocity += (360 * (target - position) - 35 * velocity) * duration;
+      position += velocity * duration;
+    }
+    if (Math.abs(target - position) < .002 && Math.abs(velocity) < .025) return {position: target, velocity: 0};
+    return {position, velocity};
+  }
+
+  // Retarget from the current position and velocity on interruption.
+  function spring(paint, initial = 0) {
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let position = initial;
+    let velocity = 0;
+    let target = initial;
+    let frame;
+    let previous = 0;
+
+    function step(time) {
+      const elapsed = previous ? (time - previous) / 1000 : .016;
+      previous = time;
+      if (reduced.matches) { position = target; velocity = 0; }
+      else ({position, velocity} = springStep(position, velocity, target, elapsed));
+      paint(position);
+      if (position !== target || velocity) frame = requestAnimationFrame(step);
+      else { frame = undefined; previous = 0; }
+    }
+
+    return (goal, immediate = false) => {
+      target = goal;
+      if (immediate || reduced.matches) {
+        if (frame !== undefined) cancelAnimationFrame(frame);
+        frame = undefined;
+        previous = velocity = 0;
+        position = target;
+        paint(position);
+      } else if (frame === undefined && position !== target) {
+        frame = requestAnimationFrame(step);
+      }
+    };
+  }
+
+  function create(drawer, {onSelect, onCollapse, beforeAction}) {
     const shell = document.createElement("aside");
     shell.className = "thalamark-shell";
+    shell.dataset.hand = "left";
     shell.setAttribute("aria-label", "Thalamark");
     const rail = document.createElement("nav");
+    rail.id = "thalamark-tools";
+    rail.hidden = rail.inert = true;
     rail.className = "thalamark-rail";
     rail.setAttribute("aria-label", "Thalamark tools");
+    const launch = document.createElement("button");
+    launch.type = "button";
+    launch.className = "thalamark-launcher";
+    launch.append(icon("thalamark"));
+    launch.setAttribute("aria-controls", rail.id);
+    launch.setAttribute("aria-expanded", "false");
+    launch.setAttribute("aria-label", "Open Thalamark tools");
     const buttons = new Map();
-    for (const [id, name] of Object.entries(panels)) {
-      if (id === "share" || id === "settings") {
+    let expanded = false;
+    let activePanel;
+    let lift = 0;
+
+    function protectSelection(event) {
+      if (!event.isTrusted) return;
+      beforeAction?.();
+    }
+
+    for (const [id, name] of Object.entries(primary)) {
+      if (id === "notebook") {
         const separator = document.createElement("div");
         separator.className = "thalamark-separator";
         separator.setAttribute("role", "presentation");
@@ -323,21 +466,96 @@ globalThis.Activity = (() => {
       button.setAttribute("aria-label", name);
       button.setAttribute("aria-controls", drawer.id);
       button.setAttribute("aria-expanded", "false");
+      button.addEventListener("pointerdown", protectSelection);
       button.addEventListener("click", event => { if (event.isTrusted) onSelect(id); });
       buttons.set(id, button);
       rail.append(button);
     }
-    const dismiss = document.createElement("button");
-    dismiss.type = "button";
-    dismiss.className = "thalamark-dismiss";
-    dismiss.append(icon("dismiss"));
-    dismiss.title = "Hide Thalamark";
-    dismiss.setAttribute("aria-label", dismiss.title);
-    dismiss.addEventListener("click", event => { if (event.isTrusted) onDismiss(); });
-    rail.append(dismiss);
+
+    drawer.classList.add("thalamark-drawer");
+    drawer.inert = true;
+    const track = document.createElement("div");
+    track.className = "thalamark-drawer-track";
+    track.hidden = true;
+    const resizing = resizeHandle(shell, drawer);
+    track.append(drawer, resizing.handle);
+    shell.append(launch, rail, track);
+
+    const moveRail = spring(position => {
+      if (!position && !expanded) rail.hidden = true;
+      rail.style.setProperty("--thalamark-rail-travel", (1 - position) * 18 + "px");
+      rail.style.setProperty("--thalamark-rail-opacity", Math.max(0, Math.min(1, position)));
+    });
+    const moveDrawer = spring(position => {
+      if (!position && !activePanel) track.hidden = true;
+      track.style.setProperty("--thalamark-drawer-travel", (position - 1) * 12 + "px");
+      track.style.setProperty("--thalamark-drawer-transform", position === 1 ? "none" :
+        "translateX(calc(var(--thalamark-drawer-side) * var(--thalamark-drawer-travel)))");
+      track.style.setProperty("--thalamark-drawer-opacity", Math.max(0, Math.min(1, position)));
+    });
+    moveRail(0, true);
+    moveDrawer(0, true);
+
+    function setHand(value) {
+      resizing.cancel();
+      shell.dataset.hand = A.validHand(value) ? value : "left";
+      beforeAction?.();
+    }
+    let handObserved = false;
+    browser.storage.local.get(A.handKey).then(items => {
+      if (!handObserved) setHand(items[A.handKey]);
+    }).catch(() => {});
+    browser.storage.onChanged.addListener((changes, area) => {
+      if (area !== "local" || !Object.hasOwn(changes, A.handKey)) return;
+      handObserved = true;
+      setHand(changes[A.handKey].newValue);
+    });
+
+    function show(panel, immediate = false) {
+      activePanel = panel;
+      const reader = Boolean(panel && drawer.classList.contains("thalamark-reader"));
+      for (const [id, button] of buttons) button.setAttribute("aria-expanded", String(id === panel));
+      drawer.inert = !panel;
+      drawer.classList.toggle("is-open", Boolean(panel));
+      resizing.show(Boolean(panel) && !reader);
+      if (panel) track.hidden = false;
+      moveDrawer(panel ? 1 : 0, immediate);
+    }
+
+    function expand(next, immediate = false) {
+      expanded = next;
+      launch.setAttribute("aria-expanded", String(next));
+      launch.setAttribute("aria-label", next ? "Collapse Thalamark tools" : "Open Thalamark tools");
+      rail.inert = !next;
+      if (next) rail.hidden = false;
+      else show(null, immediate);
+      moveRail(next ? 1 : 0, immediate);
+    }
+
+    function collapseFromControl() {
+      expand(false);
+      onCollapse();
+      launch.focus({preventScroll: true});
+    }
+
+    launch.addEventListener("pointerdown", protectSelection);
+    launch.addEventListener("click", event => {
+      if (!event.isTrusted) return;
+      if (expanded) collapseFromControl();
+      else {
+        expand(true);
+        if (event.detail === 0) buttons.values().next().value.focus({preventScroll: true});
+      }
+    });
+    shell.addEventListener("keydown", event => {
+      if (event.isTrusted && expanded && event.key === "Escape") {
+        event.preventDefault();
+        collapseFromControl();
+      }
+    });
     rail.addEventListener("keydown", event => {
       if (!event.isTrusted) return;
-      const controls = [...buttons.values(), dismiss];
+      const controls = [...buttons.values()];
       const current = controls.indexOf(event.target);
       const destinations = {ArrowUp: current - 1, ArrowDown: current + 1, Home: 0, End: controls.length - 1};
       if (current >= 0 && Object.hasOwn(destinations, event.key)) {
@@ -345,32 +563,25 @@ globalThis.Activity = (() => {
         controls[(destinations[event.key] + controls.length) % controls.length].focus();
       }
     });
-    drawer.classList.add("thalamark-drawer");
-    drawer.inert = true;
-    const track = document.createElement("div");
-    track.className = "thalamark-drawer-track";
-    const resizing = resizeHandle(shell, track, drawer);
-    track.append(drawer, resizing.handle);
-    shell.append(rail, track);
-    return {
-      shell,
-      resize: resizing.resize,
-      show(panel) {
-        const reader = Boolean(panel && drawer.classList.contains("thalamark-reader"));
-        for (const [id, button] of buttons) button.setAttribute("aria-expanded", String(id === panel));
-        drawer.inert = !panel;
-        drawer.classList.toggle("is-open", Boolean(panel));
-        track.classList.toggle("is-reader", reader);
-        resizing.show(Boolean(panel) && !reader);
-      },
-      focus(panel) { buttons.get(panel)?.focus(); }
-    };
+
+    function protectHandles(handles) {
+      const box = launch.getBoundingClientRect();
+      const base = {top: box.top + lift, bottom: box.bottom + lift, left: box.left, right: box.right};
+      const limit = shell.getBoundingClientRect().top + selectionPadding;
+      const result = handles.length ? selectionClearance(base, handles, limit) : {lift: 0, blocked: false};
+      lift = result.lift;
+      shell.style.setProperty("--thalamark-selection-lift", lift + "px");
+      launch.toggleAttribute("data-selection-blocked", result.blocked);
+    }
+
+    return {shell, expand, show, protectHandles, resize: resizing.resize, get expanded() { return expanded; }};
   }
 
   function fit(element, resize) {
     const viewport = window.visualViewport;
     let previousWidth;
-    function update() {
+    let previousViewportWidth;
+    function update(event) {
       const width = viewport?.width ?? window.innerWidth;
       const height = viewport?.height ?? window.innerHeight;
       const top = viewport?.offsetTop ?? 0;
@@ -380,6 +591,8 @@ globalThis.Activity = (() => {
       element.style.setProperty("--thalamark-viewport-left", left + "px");
       element.style.setProperty("--thalamark-viewport-top", top + "px");
       element.style.setProperty("--thalamark-viewport-bottom", top + height + "px");
+      if (event?.type === "scroll" && previousViewportWidth === width) return;
+      previousViewportWidth = width;
       const style = getComputedStyle(element);
       const available = width - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
       if (available !== previousWidth) {
@@ -394,5 +607,7 @@ globalThis.Activity = (() => {
     return update;
   }
 
-  return {panels, styles, create, fit, icon};
+  return {panels, primary, styles, create, fit, icon, spring, springStep, drawerDelta, selectionClearance};
 })();
+
+if (typeof module !== "undefined") module.exports = globalThis.Activity;

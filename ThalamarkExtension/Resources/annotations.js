@@ -8,6 +8,10 @@ globalThis.AnnotationData = (() => {
   const noteLimit = 12000;
   const contextLength = 48;
   const marks = Object.freeze({aqua: "Aqua", gold: "Gold", orange: "Orange"});
+  const styles = Object.freeze({note: "Note", highlight: "Highlight", underline: "Underline"});
+  const composerStyles = Object.freeze({annotations: "note", highlight: "highlight", underline: "underline"});
+  const handKey = "launcher-hand:v1";
+  const draftPrefix = "annotation-draft:v1:";
   const tagLimit = 12;
   const tagLength = 40;
   const bulkLimit = 250;
@@ -45,6 +49,13 @@ globalThis.AnnotationData = (() => {
 
   function validNote(value) { return typeof value === "string" && value.length <= noteLimit; }
   function validMark(value) { return typeof value === "string" && Object.hasOwn(marks, value); }
+  function validStyle(value) { return typeof value === "string" && Object.hasOwn(styles, value); }
+  function validHand(value) { return value === "left" || value === "right"; }
+  function draftKey(target, edit = false) { return draftPrefix + (edit ? "edit/" : "page/") + target; }
+  function validCapture(capture, url) {
+    return capture && capture.url === url && typeof capture.title === "string" &&
+      capture.title.length <= 512 && validAnchor(capture.anchor);
+  }
 
   function folded(value) { return value.normalize("NFKC").toLowerCase(); }
 
@@ -65,6 +76,7 @@ globalThis.AnnotationData = (() => {
     for (const key of Object.keys(value)) {
       if (key === "note" && validNote(value.note)) patch.note = value.note;
       else if (key === "mark" && validMark(value.mark)) patch.mark = value.mark;
+      else if (key === "style" && validStyle(value.style)) patch.style = value.style;
       else if (key === "tags") {
         const tags = normalizeTags(value.tags);
         if (!tags) return null;
@@ -79,6 +91,7 @@ globalThis.AnnotationData = (() => {
         bucket.records.some(r => r?.version !== version || r.url !== url || !validID(r.id) ||
           typeof r.title !== "string" || !validAnchor(r.anchor) || !validNote(r.note) ||
           (r.mark !== undefined && !validMark(r.mark)) ||
+          (r.style !== undefined && !validStyle(r.style)) ||
           (r.tags !== undefined && !normalizeTags(r.tags)) ||
           typeof r.createdAt !== "string" || typeof r.updatedAt !== "string")) {
       throw new Error("Stored annotations could not be read.");
@@ -87,11 +100,14 @@ globalThis.AnnotationData = (() => {
   }
 
   function anchors(records) {
-    return records.map(({id, anchor, mark}) => mark === undefined ? {id, anchor} : {id, anchor, mark});
+    return records.map(({id, anchor, mark, style}) => ({
+      id, anchor, ...(mark === undefined ? {} : {mark}), ...(style === undefined ? {} : {style})
+    }));
   }
 
   function searchText(record) {
-    return [record.url, record.title, record.anchor.exact, record.note, ...(record.tags ?? [])].map(folded).join("\n");
+    return [record.url, record.title, record.anchor.exact, record.note, styles[record.style ?? "highlight"],
+      ...(record.tags ?? [])].map(folded).join("\n");
   }
 
   function terms(query) {
@@ -106,13 +122,15 @@ globalThis.AnnotationData = (() => {
   function exportText(records) {
     return records.map(record => [
       record.title || record.url, record.url, "Updated " + record.updatedAt,
+      "Style: " + styles[record.style ?? "highlight"],
       "Mark: " + marks[record.mark ?? "aqua"],
       record.tags?.length ? "Tags: " + record.tags.join(", ") : "",
       record.anchor.exact, record.note
     ].filter(Boolean).join("\n\n")).join("\n\n———\n\n");
   }
 
-  return {version, pagePrefix, sitePrefix, quoteLimit, noteLimit, contextLength, marks, tagLimit, tagLength, bulkLimit,
+  return {version, pagePrefix, sitePrefix, quoteLimit, noteLimit, contextLength, marks, styles, composerStyles,
+    handKey, draftKey, validHand, validCapture, tagLimit, tagLength, bulkLimit,
     pageURL, origin, validID, validAnchor, validNote, normalizeTags, changes, decodeBucket, anchors, searchText,
     terms, matches, exportText};
 })();

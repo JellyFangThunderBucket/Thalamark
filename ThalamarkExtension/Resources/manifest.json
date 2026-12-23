@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Thalamark",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Thalamark annotations and a private, encrypted Archive in Safari.",
   "permissions": ["storage", "activeTab"],
   "optional_host_permissions": ["http://*/*", "https://*/*"],

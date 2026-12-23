@@ -5,7 +5,10 @@
   const A = AnnotationData;
   const highlightName = "thalamark-annotations";
   const markPaint = {aqua: Solstice.tokens.active, gold: Solstice.tokens.primary, orange: Solstice.tokens.important};
-  const highlightFor = mark => mark === "aqua" ? highlightName : highlightName + "-" + mark;
+  const highlightFor = (style, mark) => {
+    if (style === "highlight") return mark === "aqua" ? highlightName : highlightName + "-" + mark;
+    return highlightName + "-" + style + "-" + mark;
+  };
   const supportsHighlight = typeof Highlight === "function" && !!globalThis.CSS?.highlights;
   let url = A.pageURL(location.href);
   let revision = 0;
@@ -13,7 +16,10 @@
   let records = [];
   let resolved = {};
   let fallbackRanges = [];
+  let geometryFrame;
   let selection = null;
+  let observedRange;
+  let textIndex;
   let refreshTimer;
   let renderTimer;
   let drawerTimer;
@@ -26,11 +32,12 @@
   const host = document.createElement("div");
   host.setAttribute("data-thalamark-ui", "");
   Object.assign(host.style, {all: "initial", position: "fixed", zIndex: "2147483647",
-    top: "calc(var(--thalamark-viewport-top, 0px) + env(safe-area-inset-top, 0px))",
+    top: "var(--thalamark-viewport-top, 0px)",
     left: "var(--thalamark-viewport-left, 0px)",
     paddingLeft: "env(safe-area-inset-left, 0px)", paddingRight: "env(safe-area-inset-right, 0px)",
-    height: "calc(var(--thalamark-viewport-height, 100dvh) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))",
-    width: "max-content", pointerEvents: "none"});
+    boxSizing: "border-box", height: "var(--thalamark-viewport-height, 100dvh)",
+    width: "var(--thalamark-viewport-width, 100vw)", pointerEvents: "none"});
+  host.style.setProperty("pointer-events", "none", "important");
   // Closed shadow isolates styling. The extension-origin frame isolates input and data.
   const shadow = host.attachShadow({mode: "closed"});
   const overlays = document.createElement("div");
@@ -45,18 +52,22 @@
       Activity.styles(shadow);
       drawer = document.createElement("section");
       drawer.id = "thalamark-drawer";
-      activity = Activity.create(drawer, {onSelect: selectPanel, onDismiss: dismiss});
-      activity.shell.style.pointerEvents = "auto";
+      activity = Activity.create(drawer, {onSelect: selectPanel, onCollapse: closeDrawer, beforeAction: () => {
+        rememberSelection();
+        scheduleGeometry();
+      }});
     }
     shadow.append(activity.shell);
     mount();
     if (fitBar) fitBar();
     else fitBar = Activity.fit(host, activity.resize);
+    scheduleGeometry();
   }
 
   function dismiss() {
     if (!activity) return;
     closeDrawer();
+    activity.expand(false, true);
     activity.shell.remove();
     if (!overlays.childElementCount) host.remove();
   }
@@ -117,31 +128,73 @@
     }
   }
 
-  function getSelectionAnchor(index) {
+  function liveRange() {
     const currentSelection = document.getSelection();
-    if (!currentSelection || currentSelection.rangeCount !== 1 || currentSelection.isCollapsed || !document.body) return null;
-    return Anchors.capture(index ?? Anchors.makeIndex(document.body), currentSelection.getRangeAt(0));
+    return currentSelection?.rangeCount === 1 && !currentSelection.isCollapsed ? currentSelection.getRangeAt(0) : null;
   }
 
-  function rememberSelection() {
+  function sameBoundaries(first, next) {
+    return first && next && first.startContainer === next.startContainer && first.endContainer === next.endContainer &&
+      first.startOffset === next.startOffset && first.endOffset === next.endOffset;
+  }
+
+  function rememberSelection(range = liveRange()) {
     if (url !== A.pageURL(location.href)) return;
-    const currentSelection = document.getSelection();
-    if (!currentSelection || currentSelection.isCollapsed) return;
-    const anchor = getSelectionAnchor();
-    selection = anchor ? {anchor, url, until: Date.now() + 30_000} : null;
+    if (!range) return;
+    const text = range.toString();
+    selection = text.trim() && text.length <= A.quoteLimit ? {range: range.cloneRange(), text, url} : null;
+  }
+
+  function collapseForSelection() {
+    if (!activity?.expanded) return;
+    closeDrawer();
+    activity.expand(false);
+  }
+
+  function selectionChanged() {
+    const range = liveRange();
+    const changed = range && !sameBoundaries(observedRange, range);
+    observedRange = range ? {
+      startContainer: range.startContainer, endContainer: range.endContainer,
+      startOffset: range.startOffset, endOffset: range.endOffset
+    } : undefined;
+    if (changed) {
+      rememberSelection(range);
+      collapseForSelection();
+    }
+    scheduleGeometry();
+  }
+
+  function scheduleGeometry() {
+    if (geometryFrame !== undefined || (!fallbackRanges.length && !activity?.shell.isConnected)) return;
+    geometryFrame = requestAnimationFrame(() => {
+      geometryFrame = undefined;
+      drawFallback();
+      if (!activity?.shell.isConnected) return;
+      const range = liveRange();
+      const field = document.activeElement;
+      const rectangles = range?.getClientRects();
+      if (rectangles?.length) activity.protectHandles([rectangles[0], rectangles[rectangles.length - 1]]);
+      else if (typeof field?.selectionStart === "number" && field.selectionEnd > field.selectionStart) {
+        activity.protectHandles([field.getBoundingClientRect()]);
+      } else activity.protectHandles([]);
+    });
+  }
+
+  function currentIndex() {
+    if (!enabled) return Anchors.makeIndex(document.body);
+    return textIndex ??= Anchors.makeIndex(document.body);
   }
 
   function readSelection(requireEnabled = true) {
     const sourceURL = A.pageURL(location.href);
     if ((requireEnabled && !enabled) || url !== sourceURL || !document.body) return;
-    const index = Anchors.makeIndex(document.body);
-    let anchor = getSelectionAnchor(index);
-    if (!anchor && selection?.url === sourceURL && selection.until >= Date.now()) {
-      const saved = selection.anchor;
-      if (index.text.slice(saved.start, saved.end) === saved.exact &&
-          index.text.slice(saved.start - saved.prefix.length, saved.start) === saved.prefix &&
-          index.text.slice(saved.end, saved.end + saved.suffix.length) === saved.suffix) anchor = saved;
+    let range = liveRange();
+    if (!range && selection?.url === sourceURL) {
+      const saved = selection.range;
+      if (saved.startContainer.isConnected && saved.endContainer.isConnected && saved.toString() === selection.text) range = saved;
     }
+    const anchor = range && Anchors.capture(currentIndex(), range);
     return anchor && {anchor, title: document.title, url: sourceURL};
   }
 
@@ -154,13 +207,18 @@
   function drawFallback() {
     overlays.replaceChildren();
     if (!enabled || !fallbackRanges.length) return;
-    for (const {range, mark: color} of fallbackRanges) {
+    for (const {range, mark: color, style} of fallbackRanges) {
       for (const rect of range.getClientRects()) {
         if (!rect.width || !rect.height || rect.bottom < 0 || rect.top > innerHeight ||
             rect.right < 0 || rect.left > innerWidth) continue;
         const mark = document.createElement("span");
-        Object.assign(mark.style, {position: "fixed", pointerEvents: "none", background: markPaint[color], opacity: "0.58",
-          left: rect.left + "px", top: rect.top + "px", width: rect.width + "px", height: rect.height + "px"});
+        Object.assign(mark.style, {position: "fixed", pointerEvents: "none", left: rect.left + "px", width: rect.width + "px"});
+        if (style === "highlight") {
+          Object.assign(mark.style, {background: markPaint[color], opacity: "0.58", top: rect.top + "px", height: rect.height + "px"});
+        } else {
+          Object.assign(mark.style, {top: (rect.bottom - 2) + "px",
+            borderTop: "2px " + (style === "note" ? "dotted " : "solid ") + markPaint[color]});
+        }
         overlays.append(mark);
       }
     }
@@ -169,29 +227,35 @@
   function render() {
     resolved = {};
     fallbackRanges = [];
-    if (supportsHighlight) for (const mark of Object.keys(markPaint)) CSS.highlights.delete(highlightFor(mark));
+    if (supportsHighlight) {
+      for (const style of Object.keys(A.styles)) for (const mark of Object.keys(markPaint)) CSS.highlights.delete(highlightFor(style, mark));
+    }
     if (!enabled || !records.length || !document.body) {
       drawFallback();
       return;
     }
-    const index = Anchors.makeIndex(document.body);
+    const index = currentIndex();
     const locate = Anchors.resolver(index.text);
-    const byMark = new Map();
-    for (const {id, anchor, mark = "aqua"} of records) {
+    const byAppearance = new Map();
+    for (const {id, anchor, mark = "aqua", style = "highlight"} of records) {
       const position = locate(anchor);
       const matched = position ? Anchors.ranges(index, position) : [];
       resolved[id] = matched.length > 0;
-      if (!byMark.has(mark)) byMark.set(mark, []);
-      byMark.get(mark).push(...matched);
+      const name = highlightFor(style, mark);
+      if (!byAppearance.has(name)) byAppearance.set(name, {mark, style, ranges: []});
+      byAppearance.get(name).ranges.push(...matched);
     }
     if (supportsHighlight) {
-      for (const [mark, ranges] of byMark) {
+      for (const [name, {style, ranges}] of byAppearance) {
         const highlight = new Highlight();
+        if ("priority" in highlight && style !== "highlight") highlight.priority = 1;
         for (const range of ranges) highlight.add(range);
-        CSS.highlights.set(highlightFor(mark), highlight);
+        CSS.highlights.set(name, highlight);
       }
     } else {
-      for (const [mark, ranges] of byMark) for (const range of ranges) fallbackRanges.push({mark, range});
+      for (const {mark, style, ranges} of byAppearance.values()) {
+        for (const range of ranges) fallbackRanges.push({mark, style, range});
+      }
       if (fallbackRanges.length) mount();
       drawFallback();
     }
@@ -205,6 +269,8 @@
     } else {
       observer.disconnect();
       selection = null;
+      observedRange = undefined;
+      textIndex = undefined;
       records = [];
       render();
     }
@@ -237,16 +303,27 @@
   const observer = new MutationObserver(changes => {
     if (!changes.some(change => [...change.addedNodes, ...change.removedNodes].some(node => node !== host) ||
         change.type !== "childList")) return;
+    textIndex = undefined;
     clearTimeout(renderTimer);
     renderTimer = setTimeout(render, 140);
   });
 
-  document.addEventListener("selectionchange", rememberSelection);
+  document.addEventListener("selectionchange", selectionChanged);
+  document.addEventListener("select", event => {
+    const field = event.target;
+    if (event.isTrusted && typeof field.selectionStart === "number" && field.selectionEnd > field.selectionStart) {
+      selection = null;
+      collapseForSelection();
+      scheduleGeometry();
+    }
+  }, true);
   document.addEventListener("pointerdown", event => {
     if (event.isTrusted && event.target !== host) selection = null;
   }, true);
-  addEventListener("scroll", drawFallback, {capture: true, passive: true});
-  addEventListener("resize", drawFallback, {passive: true});
+  addEventListener("scroll", scheduleGeometry, {capture: true, passive: true});
+  addEventListener("resize", scheduleGeometry, {passive: true});
+  window.visualViewport?.addEventListener("resize", scheduleGeometry, {passive: true});
+  window.visualViewport?.addEventListener("scroll", scheduleGeometry, {passive: true});
   addEventListener("hashchange", scheduleRefresh);
   addEventListener("popstate", scheduleRefresh);
   addEventListener("pagehide", dismiss);
@@ -290,7 +367,7 @@
       render();
       return Promise.resolve({});
     }
-    if (!["ui.context", "ui.selection", "ui.saved", "ui.page"].includes(message?.type) ||
+    if (!["ui.context", "ui.selection", "ui.saved", "ui.page", "ui.closeDrawer"].includes(message?.type) ||
         (message.token !== undefined && message.token !== current?.token)) return;
     if (message.type === "ui.context") {
       // Context queries can originate from a paired frame or a trusted workspace.
@@ -298,10 +375,13 @@
         current.ready = true;
         clearTimeout(drawerTimer);
       }
-      if (enabled) render();
       return Promise.resolve({url: A.pageURL(location.href), title: document.title, panel: current?.panel, resolved});
     }
     if (message.type === "ui.selection") return Promise.resolve(readSelection());
+    if (message.type === "ui.closeDrawer") {
+      if (message.token && current) closeDrawer();
+      return Promise.resolve({});
+    }
     if (message.type === "ui.page") {
       const sourceURL = A.pageURL(location.href);
       const page = PageTools.metadata(document, sourceURL);
@@ -314,8 +394,6 @@
       }
       return;
     }
-    selection = null;
-    document.getSelection()?.removeAllRanges();
     scheduleRefresh();
     return Promise.resolve({});
   });

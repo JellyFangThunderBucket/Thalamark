@@ -28,6 +28,16 @@ globalThis.PrivateNavigation = (() => {
     return button;
   }
 
+  function rise(node, distance) {
+    const spring = Activity.spring(position => {
+      node.style.setProperty("--glass-travel", (1 - position) * distance + "px");
+      node.style.setProperty("--glass-opacity", Math.max(0, Math.min(1, position)));
+    });
+    spring(0, true);
+    spring(1);
+    return () => spring(0, true);
+  }
+
   // The workspace calls show only after real Archive authentication.
   function create(root) {
     const U = ThalamarkUI;
@@ -39,6 +49,7 @@ globalThis.PrivateNavigation = (() => {
     let cascade;
     let listeners;
     let observer;
+    let stopBar;
 
     function layout() {
       if (!layer || !stack.length) return;
@@ -61,6 +72,7 @@ globalThis.PrivateNavigation = (() => {
         entry.cleanup?.();
         for (const field of entry.node.querySelectorAll("input, textarea")) field.value = "";
         entry.node.replaceChildren();
+        entry.stop();
       }
     }
 
@@ -125,7 +137,9 @@ globalThis.PrivateNavigation = (() => {
       listeners.abort();
       observer.disconnect();
       layer.remove();
+      stopBar();
       root.classList.remove("has-private-navigation");
+      delete document.documentElement.dataset.appearance;
       layer = undefined;
       buttons.clear();
     }
@@ -152,7 +166,9 @@ globalThis.PrivateNavigation = (() => {
       }
       layer.append(bar, cascade);
       root.append(layer);
+      document.documentElement.dataset.appearance = "archive";
       root.classList.add("has-private-navigation");
+      stopBar = rise(bar, 14);
       listeners = new AbortController();
       document.addEventListener("pointerdown", outside, {signal: listeners.signal});
       document.addEventListener("keydown", keyboard, {signal: listeners.signal});
@@ -160,7 +176,7 @@ globalThis.PrivateNavigation = (() => {
       observer.observe(layer);
     }
 
-  function push(title, content, {wide = false, menu = !wide, trigger, cleanup, focus = true} = {}) {
+    function push(title, content, {wide = false, menu = !wide, trigger, cleanup, focus = true} = {}) {
       if (!layer || !owner) return;
       const parent = trigger ? stack.findIndex(entry => entry.node.contains(trigger)) : -1;
       if (parent >= 0) closeFrom(parent + 1);
@@ -177,7 +193,7 @@ globalThis.PrivateNavigation = (() => {
       node.append(header, content);
       cascade.append(node);
       cascade.hidden = false;
-      stack.push({node, width: wide ? panelWidth : compactWidth, trigger, cleanup});
+      stack.push({node, width: wide ? panelWidth : compactWidth, trigger, cleanup, stop: rise(node, 9)});
       trigger?.setAttribute("aria-expanded", "true");
       layout();
       if (focus) {

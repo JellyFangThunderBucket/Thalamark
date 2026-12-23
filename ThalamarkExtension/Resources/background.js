@@ -9,8 +9,8 @@
   const launchPrefix = "archive-launch:v1:";
   const P = PageTools;
   const panels = new Set(Object.keys(P.panels));
-  const pageRequests = new Set(["ui.data", "ui.site", "ui.create", "ui.reattach", "ui.page", "ui.bookmarks", "ui.bookmarkSave"]);
-  const mutations = new Set(["ui.site", "ui.create", "ui.note", "ui.reattach", "ui.delete", "ui.bulk", "ui.bookmarkSave",
+  const pageRequests = new Set(["ui.data", "ui.site", "ui.capture", "ui.create", "ui.reattach", "ui.page", "ui.bookmarks", "ui.bookmarkSave"]);
+  const mutations = new Set(["ui.site", "ui.hand", "ui.create", "ui.note", "ui.reattach", "ui.delete", "ui.bulk", "ui.bookmarkSave",
     "ui.bookmarkEdit", "ui.bookmarkDelete", "ui.rename", "ui.openArchive", "ui.consumeArchive"]);
   let pending = Promise.resolve();
 
@@ -191,39 +191,63 @@
   async function handleUI(message, ui) {
     const url = ui.site?.url;
     if (!ui.top && ["ui.note", "ui.delete", "ui.bulk"].includes(message.type) &&
-        !["annotations", "search"].includes(ui.site.panel)) return;
-    if (!ui.top && ["ui.create", "ui.reattach"].includes(message.type) && ui.site.panel !== "annotations") return;
+        !["notebook", "search"].includes(ui.site.panel)) return;
+    if (!ui.top && ["ui.capture", "ui.create"].includes(message.type) && !Object.hasOwn(A.composerStyles, ui.site.panel)) return;
+    if (!ui.top && message.type === "ui.reattach" && ui.site.panel !== "notebook") return;
     switch (message.type) {
       case "ui.data": {
-        const stored = await browser.storage.local.get(null);
+        const settings = (ui.top ? message.panel : ui.site.panel) === "settings";
+        const stored = await browser.storage.local.get(settings ? [nameKey, A.handKey, ...(url ? [siteKey(url)] : [])] : null);
         const records = Object.entries(stored)
           .filter(([key]) => key.startsWith(A.pagePrefix))
           .flatMap(([key, bucket]) => A.decodeBucket(bucket, key.slice(A.pagePrefix.length)));
         return {
           enabled: url ? stored[siteKey(url)] === true : false,
           url, resolved: ui.site?.resolved ?? {},
-          archiveConfigured: (ui.top ? message.panel : ui.site.panel) === "settings"
-            ? validName(stored[nameKey]) : undefined,
-          records: records.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+          archiveConfigured: settings ? validName(stored[nameKey]) : undefined,
+          hand: settings && A.validHand(stored[A.handKey]) ? stored[A.handKey] : "left",
+          records: records.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+          drafts: Object.fromEntries(records.filter(({id}) => Object.hasOwn(stored, A.draftKey(id, true)))
+            .map(({id}) => [id, stored[A.draftKey(id, true)]]))
         };
       }
+      case "ui.hand":
+        if ((!ui.top && ui.site.panel !== "settings") || !A.validHand(message.hand)) return;
+        await browser.storage.local.set({[A.handKey]: message.hand});
+        return {};
       case "ui.site":
         if (!url || typeof message.enabled !== "boolean") return;
         await browser.storage.local.set({[siteKey(url)]: message.enabled});
         return {};
+      case "ui.capture": {
+        if (!url || !await enabled(url)) return {url, enabled: false, selection: null};
+        try {
+          const selection = await currentSelection(ui, message.token);
+          return {url, enabled: true, selection: {...selection, title: selection.title.slice(0, 512)}};
+        } catch {
+          return {url, enabled: true, selection: null};
+        }
+      }
       case "ui.create": {
         const patch = A.changes(message.patch ?? {note: message.note});
-        if (!patch) return error("Check the note, tags, and mark.");
+        if (!patch) return error("Check the note, tags, color, and style.");
+        if (!url || !await enabled(url)) return error("Enable annotations for this site in Settings.");
+        if (message.draftID !== undefined && !A.validID(message.draftID)) return;
+        const records = await recordsFor(url);
+        const existing = records.find(record => record.id === message.draftID);
+        if (existing) return {record: existing};
         let selection;
-        try { selection = await currentSelection(ui, message.token); }
+        try {
+          selection = message.selection ?? await currentSelection(ui, message.token);
+          if (message.selection && !A.validCapture(selection, url)) return error("This draft belongs to a different page.");
+        }
         catch (problem) { return error(problem.message); }
         const now = new Date().toISOString();
         const record = {
-          version: A.version, id: crypto.randomUUID(), url, title: selection.title.slice(0, 512),
+          version: A.version, id: message.draftID ?? crypto.randomUUID(), url, title: selection.title.slice(0, 512),
           anchor: selection.anchor, note: "", ...patch, createdAt: now, updatedAt: now
         };
-        await save(url, [...await recordsFor(url), record]);
-        // Clear the capture only after its record is stored.
+        await save(url, [...records, record]);
         sendTab(ui.source, {type: "ui.saved", token: message.token}).catch(() => {});
         return {record};
       }
@@ -279,6 +303,14 @@
       case "ui.openTool":
         if (ui.top || ui.site.panel !== message.panel || !P.pagePanels.has(message.panel)) return;
         await openWorkspace(message.panel, ui.source);
+        return {};
+      case "ui.openExtra":
+        if ((!ui.top && ui.site.panel !== "settings") || !Object.hasOwn(P.extra, message.panel)) return;
+        await openWorkspace(message.panel, ui.source);
+        return {};
+      case "ui.closeDrawer":
+        if (ui.top) return;
+        await sendTab(ui.source, {type: "ui.closeDrawer", token: message.token}).catch(() => {});
         return {};
       case "ui.rename": {
         if (!ui.top || !validName(message.name)) return error("Use an Archive name of 1–120 characters.");
