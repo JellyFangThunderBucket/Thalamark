@@ -3,6 +3,7 @@
 globalThis.AnnotationComposer = (() => {
   const A = AnnotationData;
   const D = AnnotationDrafts;
+  let groupID = 0;
 
   function choice(U, options, initial, label) {
     const select = U.element("select");
@@ -16,29 +17,69 @@ globalThis.AnnotationComposer = (() => {
     return select;
   }
 
+  function swatches(initial) {
+    const U = ThalamarkUI;
+    const group = U.element("fieldset");
+    group.className = "annotation-colors";
+    const options = U.element("div");
+    options.className = "swatches";
+    group.append(U.element("legend", "Color"), options);
+    const name = "annotation-color-" + ++groupID;
+    const radios = new Map();
+    const colors = Object.entries(A.marks);
+    if (initial === "") colors.push(["", "Keep current colors"]);
+    for (const [id, label] of colors) {
+      const radio = U.input("radio");
+      radio.name = name;
+      radio.value = id;
+      radio.dataset.field = "mark-" + id;
+      const option = U.element("label");
+      option.className = id ? "swatch" : "swatch swatch-unchanged";
+      option.append(radio);
+      if (id) {
+        const dot = U.element("span");
+        dot.className = "swatch-dot";
+        dot.dataset.mark = id;
+        dot.setAttribute("aria-hidden", "true");
+        option.append(dot);
+      }
+      option.append(U.element("span", label));
+      options.append(option);
+      radios.set(id, radio);
+    }
+    radios.get(initial).checked = true;
+    return {
+      group,
+      get value() { return [...radios.values()].find(radio => radio.checked)?.value; },
+      set value(id) { if (radios.has(id)) radios.get(id).checked = true; }
+    };
+  }
+
   function mount(root, panel, {request}) {
     const U = ThalamarkUI;
     const defaultStyle = A.composerStyles[panel];
     const title = U.element("h1", PageTools.panels[panel]);
     const status = U.status();
-    const quote = U.element("blockquote");
+    const passages = U.observePassages();
+    const {wrapper, quote, text} = U.passagePreview(passages, "selection", "");
     const form = U.element("form");
     form.hidden = true;
     const fields = U.element("fieldset");
+    fields.className = "annotation-fields";
     const note = U.element("textarea");
     note.maxLength = A.noteLimit;
     note.rows = 3;
     const tags = U.input("text", D.tagInputLimit);
     const style = choice(U, A.styles, defaultStyle, "Style");
-    const mark = choice(U, A.marks, "aqua", "Color");
+    const mark = swatches("aqua");
     const save = U.element("button", "Save annotation");
     save.type = "submit";
-    const useSelection = U.button("Use current selection", refreshSelection);
+    const useSelection = U.button("Use current selection", refreshSelection, "use-selection");
     const discard = U.button("Discard draft", discardDraft);
     discard.hidden = true;
-    fields.append(U.label("Style", style), U.label("Color", mark), U.label("Note (Markdown)", note),
+    fields.append(U.label("Style", style), mark.group, U.label("Note (Markdown)", note),
       U.label("Tags, separated by commas", tags), save);
-    form.append(quote, useSelection, fields, discard);
+    form.append(wrapper, useSelection, fields, discard);
     root.replaceChildren(title, status, form);
 
     let disposed = false;
@@ -50,7 +91,8 @@ globalThis.AnnotationComposer = (() => {
     let selection;
 
     function paintQuote() {
-      quote.textContent = selection?.anchor.exact ?? "Select text on this webpage.";
+      const preview = selection?.anchor.exact ?? "Select text on this webpage.";
+      if (text.textContent !== preview) text.textContent = preview;
       if (selection) {
         quote.dataset.mark = mark.value;
         quote.dataset.style = style.value;
@@ -113,7 +155,7 @@ globalThis.AnnotationComposer = (() => {
     }
 
     for (const field of [note, tags]) field.addEventListener("input", persist);
-    for (const field of [style, mark]) field.addEventListener("change", persist);
+    for (const field of [style, mark.group]) field.addEventListener("change", persist);
     form.addEventListener("submit", async event => {
       event.preventDefault();
       if (!event.isTrusted || saving || !selection) return;
@@ -172,8 +214,11 @@ globalThis.AnnotationComposer = (() => {
       if (!disposed) status.textContent = error.message;
     });
 
-    return () => { disposed = true; };
+    return () => {
+      disposed = true;
+      passages.disconnect();
+    };
   }
 
-  return {mount, choice};
+  return {mount, choice, swatches};
 })();

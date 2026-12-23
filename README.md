@@ -21,15 +21,15 @@ Install upgrades in place with the same signing identity and bundle identifiers.
 1. Install the signed app. In **Settings → Apps → Safari → Extensions**, enable **Thalamark**.
 2. On an HTTP or HTTPS page, use Safari’s page menu to grant Thalamark persistent website access. Reload after changing website permissions.
 3. Choose **Thalamark** in Safari’s page menu to show the floating launcher. Tap the launcher, then open **Settings** to enable annotations for the current site.
-4. Select text on the page, reopen the launcher, and choose **Annotate**, **Highlight**, or **Underline**. Review the selected passage, choose an aqua, gold, or orange Solstice color, and save. You can add a Markdown note and tags to any style.
+4. Select text on the page, reopen the launcher, and choose **Annotate**, **Highlight**, or **Underline**. Review the selected passage, tap an aqua, gold, or orange Solstice swatch, and save. You can add a Markdown note and tags to any style.
 
 The toolbar collapses while you make a native webpage selection. Your selection stays available for Safari’s selection menu and the annotation composer. Opening the tools again leaves the quote available. Saved marks still restore on enabled sites, and the launcher appears on a webpage only after you choose Thalamark from Safari’s page menu.
 
-Set **Settings → Launcher position** to left-handed or right-handed. The launcher stays in that corner above Safari’s visible viewport edge. When a native selection handle gets close, the launcher gives it space. Drag the grip on the drawer’s outer edge or use its arrow keys. Thalamark remembers the chosen width and fits it to the current viewport.
+Set **Settings → Launcher position** to left-handed or right-handed. The launcher stays in that corner above Safari’s visible viewport edge. When a native selection handle gets close, the launcher gives it space. Drag the grip on the drawer’s outer edge or use its arrow keys. Thalamark remembers the chosen width and fits it to the current viewport. The drawer grows with its contents and scrolls internally when space runs out.
 
-**Notebook** shows this page’s annotations or all saved annotations. In **Edit annotation**, change the style, color, note, or tags while keeping the same anchor. Drafts save locally as you type, including when you close the drawer or change tools. A resumed creation draft keeps its original quote. Choose **Use current selection** to replace it deliberately.
+**Notebook** shows this page’s annotations or all saved annotations. Passage previews show up to three lines. Choose **Show full passage** to expand a longer quote. In **Edit annotation**, change the style, color, note, or tags while keeping the same anchor. Drafts save locally as you type, including when you close the drawer or change tools. A resumed creation draft keeps its original quote. Choose **Use current selection** to replace it deliberately.
 
-**Search** finds words across saved URLs, titles, quotes, styles, notes, and tags. Put a phrase in quotation marks to search for it together. **Bulk actions** changes styles or colors, replaces tags, or deletes selected annotations. **Export JSON** and **Export plain text** in Notebook include all saved annotations.
+**Search** finds words across saved URLs, titles, quotes, styles, notes, and tags. Put a phrase in quotation marks to search for it together. Expand **Bulk actions** to change styles or colors, replace tags, or delete selected annotations. **Export JSON** and **Export plain text** in Notebook include all saved annotations.
 
 Thalamark tries the saved quote and adjacent context first, then checks for whitespace-only changes. When a match is unclear, select the intended text on the original page and use **Notebook → Edit annotation → Reattach to current selection**. Markdown notes display basic headings, lists, emphasis, code, and HTTP(S) links. HTML and Markdown image syntax appear as text.
 
