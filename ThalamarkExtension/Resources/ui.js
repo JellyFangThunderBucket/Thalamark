@@ -38,6 +38,43 @@ globalThis.ThalamarkUI = (() => {
     return node;
   }
 
+  function observePassages() {
+    return new ResizeObserver(entries => {
+      const visibility = entries.map(({target, contentRect}) => {
+        const quote = target.parentElement;
+        const lineHeight = parseFloat(getComputedStyle(quote).lineHeight);
+        return {toggle: quote.nextElementSibling, hidden: contentRect.height <= 3 * lineHeight + 1};
+      });
+      // A visibility change also resizes the enclosing panel. Write after observer delivery.
+      requestAnimationFrame(() => {
+        for (const {toggle, hidden} of visibility) if (toggle.isConnected) toggle.hidden = hidden;
+      });
+    });
+  }
+
+  function passagePreview(observer, id, value, expanded = false) {
+    const wrapper = element("div");
+    wrapper.className = "passage-preview";
+    const quote = element("blockquote");
+    quote.id = "passage-" + id;
+    const text = element("span", value);
+    quote.append(text);
+    const toggle = button("Show full passage", () => expand(!expanded), "passage-toggle");
+    toggle.dataset.field = "passage";
+    toggle.setAttribute("aria-controls", quote.id);
+    toggle.hidden = !expanded;
+    function expand(next) {
+      expanded = next;
+      quote.classList.toggle("is-expanded", next);
+      toggle.setAttribute("aria-expanded", String(next));
+      toggle.textContent = next ? "Show less" : "Show full passage";
+    }
+    expand(expanded);
+    wrapper.append(quote, toggle);
+    observer.observe(text);
+    return {wrapper, quote, text};
+  }
+
   function run(report, task) {
     return Promise.resolve().then(task).then(message => { report.textContent = message ?? ""; },
       error => { report.textContent = error?.message || "Thalamark could not complete this action."; });
@@ -61,6 +98,7 @@ globalThis.ThalamarkUI = (() => {
     const controls = element("div");
     root.append(controls);
     const list = element("ul");
+    const passages = (panel === "notebook" || panel === "search") ? observePassages() : null;
     const edits = new Map();
     const deletions = new Set();
     const selected = new Map();
@@ -132,8 +170,10 @@ globalThis.ThalamarkUI = (() => {
           if (openOnMatch) {
             await openProtected(value);
           } else {
-            const protectedFile = button(value + " · Protected file", () => openProtected(value));
+            const protectedFile = button(undefined, () => openProtected(value));
             protectedFile.className = "private-entry primary";
+            protectedFile.setAttribute("aria-label", value + " · Protected file");
+            protectedFile.append(element("span", value), element("small", "Protected file"));
             archiveMatch.append(protectedFile);
             archiveMatch.hidden = false;
           }
@@ -227,8 +267,9 @@ globalThis.ThalamarkUI = (() => {
 
     function bulkControls() {
       const box = element("details");
+      box.className = "annotation-bulk";
       bulkCount = status();
-      const mark = AnnotationComposer.choice(ThalamarkUI, {"": "Keep current colors", ...A.marks}, "", "Color");
+      const mark = AnnotationComposer.swatches("");
       const style = AnnotationComposer.choice(ThalamarkUI, {"": "Keep current styles", ...A.styles}, "", "Style");
       const tags = tagsInput();
       const replace = input("checkbox");
@@ -263,9 +304,11 @@ globalThis.ThalamarkUI = (() => {
       remove.append(element("summary", "Delete selected"),
         button("Confirm bulk deletion", () => act(() => apply(true)), "important"),
         button("Cancel", () => { remove.open = false; }));
-      box.append(element("summary", "Bulk actions"), bulkCount, label("Style", style), label("Color", mark),
-        label("Replace tags", replace), label("New tags, separated by commas", tags),
-        button("Apply to selected", () => act(() => apply(false))), remove);
+      const actions = element("div");
+      actions.className = "bulk-fields";
+      actions.append(bulkCount, label("Style", style), mark.group, label("Replace tags", replace),
+        label("New tags, separated by commas", tags), button("Apply to selected", () => act(() => apply(false))), remove);
+      box.append(element("summary", "Bulk actions"), actions);
       box.addEventListener("toggle", () => {
         if (!box.open) {
           selected.clear();
@@ -283,9 +326,12 @@ globalThis.ThalamarkUI = (() => {
         if (!data.url) scope.value = "all";
       }
       const open = new Set([...list.querySelectorAll("details.annotation-edit[open]")].map(node => node.closest("li").dataset.annotation));
+      const expanded = new Set([...list.querySelectorAll(".passage-toggle[aria-expanded='true']")]
+        .map(node => node.closest("li").dataset.annotation));
       const focus = document.activeElement;
       const focusedID = list.contains(focus) ? focus.closest("[data-annotation]")?.dataset.annotation : undefined;
       const focusField = focusedID ? focus.dataset.field : undefined;
+      passages.disconnect();
       list.replaceChildren();
       const terms = A.terms(query?.value ?? "");
       const records = data.records.filter(record => (panel === "search" || scope?.value === "all" || record.url === data.url) &&
@@ -296,16 +342,23 @@ globalThis.ThalamarkUI = (() => {
       const available = new Set(data.records.map(record => record.id));
       for (const id of selected.keys()) if (!available.has(id)) selected.delete(id);
       updateBulkCount();
+      bulk.hidden = !records.length && !bulk.open;
       more.hidden = records.length <= visibleCount;
       if (!records.length) list.append(element("li", "No matching annotations."));
       for (const record of records.slice(0, visibleCount)) {
         const item = element("li");
         item.dataset.annotation = record.id;
         item.tabIndex = -1;
-        const quote = element("blockquote", record.anchor.exact);
+        const {wrapper, quote} = passagePreview(passages, record.id, record.anchor.exact, expanded.has(record.id));
         quote.dataset.mark = record.mark ?? "aqua";
         quote.dataset.style = record.style ?? "highlight";
         const details = [A.styles[quote.dataset.style] + " · " + A.marks[quote.dataset.mark], ...(record.tags ?? [])];
+        const title = element("strong", record.title || record.url);
+        title.className = "annotation-title";
+        const source = element("div", record.url);
+        source.className = "annotation-source";
+        const meta = element("p", details.join(" · "));
+        meta.className = "annotation-meta";
         if (bulk.open) {
           const checkbox = input("checkbox");
           checkbox.checked = selected.has(record.id);
@@ -322,10 +375,11 @@ globalThis.ThalamarkUI = (() => {
           });
           item.append(label("Select", checkbox));
         }
-        item.append(element("strong", record.title || record.url), element("div", record.url),
-          quote, element("p", details.join(" · ")));
+        item.append(title, source, wrapper, meta);
         if (record.url === data.url && data.enabled && Object.hasOwn(data.resolved, record.id)) {
-          item.append(element("p", data.resolved[record.id] ? "Attached on this page" : "Unresolved on this page"));
+          const attachment = element("p", data.resolved[record.id] ? "Attached on this page" : "Unresolved on this page");
+          attachment.className = "annotation-meta";
+          item.append(attachment);
         }
         if (record.note) {
           const preview = element("div");
@@ -347,9 +401,8 @@ globalThis.ThalamarkUI = (() => {
         tags.dataset.field = "tags";
         if (draft.tags !== undefined) tags.value = draft.tags;
         tags.addEventListener("input", () => remember(record.id, "tags", tags.value));
-        const mark = AnnotationComposer.choice(ThalamarkUI, A.marks, draft.mark ?? record.mark ?? "aqua", "Color");
-        mark.dataset.field = "mark";
-        mark.addEventListener("change", () => remember(record.id, "mark", mark.value));
+        const mark = AnnotationComposer.swatches(draft.mark ?? record.mark ?? "aqua");
+        mark.group.addEventListener("change", () => remember(record.id, "mark", mark.value));
         const style = AnnotationComposer.choice(ThalamarkUI, A.styles, draft.style ?? record.style ?? "highlight", "Style");
         style.dataset.field = "style";
         style.addEventListener("change", () => remember(record.id, "style", style.value));
@@ -367,8 +420,10 @@ globalThis.ThalamarkUI = (() => {
           return "Annotation saved.";
         }));
         save.dataset.field = "save";
-        edit.append(element("summary", "Edit annotation"), label("Note", note),
-          label("Tags, separated by commas", tags), label("Style", style), label("Color", mark), save);
+        const fields = element("div");
+        fields.className = "annotation-fields";
+        fields.append(label("Note", note), label("Tags, separated by commas", tags), label("Style", style), mark.group, save);
+        edit.append(element("summary", "Edit annotation"), fields);
         if (panel === "notebook" && record.url === data.url && data.enabled) {
           edit.append(button("Reattach to current selection", () => act(async () => {
             await request("ui.reattach", {url: record.url, id: record.id});
@@ -453,14 +508,32 @@ globalThis.ThalamarkUI = (() => {
     }
 
     if (panel === "notebook" || panel === "search") {
+      const toolbar = element("div");
+      toolbar.className = "annotation-list-heading";
+      list.className = "annotation-list";
       list.tabIndex = -1;
       bulk = bulkControls();
+      bulk.hidden = true;
+      const heading = element("h2", "Saved annotations");
+      if (panel === "search") {
+        // A protected match occupies the heading's existing space to keep the frame size independent of discovery.
+        const headingSlot = element("div");
+        headingSlot.className = "search-heading";
+        archiveMatch = element("div");
+        archiveMatch.className = "archive-match";
+        archiveMatch.hidden = true;
+        headingSlot.append(heading, archiveMatch);
+        toolbar.append(headingSlot, bulk);
+      } else {
+        toolbar.append(heading, bulk);
+      }
       more = button("Show more annotations", () => {
         visibleCount += pageSize;
         drawList();
         list.children[visibleCount - pageSize]?.focus({preventScroll: false});
       });
       more.hidden = true;
+      controls.append(toolbar, list, more);
     }
 
     if (panel === "notebook") {
@@ -475,7 +548,8 @@ globalThis.ThalamarkUI = (() => {
         visibleCount = pageSize;
         if (data) drawList();
       });
-      controls.append(label("Show", scope), bulk, list, more,
+      controls.prepend(label("Show", scope));
+      controls.append(
         exportBox("Export JSON", records => JSON.stringify({schemaVersion: A.version, annotations: records}, null, 2), "JSON"),
         exportBox("Export plain text", A.exportText, "plain text"));
     } else if (panel === "search") {
@@ -494,12 +568,11 @@ globalThis.ThalamarkUI = (() => {
           findArchive(true);
         }
       });
-      archiveMatch = element("div");
-      archiveMatch.hidden = true;
-      controls.append(label("Search annotations", query), archiveMatch, bulk, list, more);
+      controls.prepend(label("Search annotations", query));
     } else {
       siteControls = element("div");
       archiveSetup = element("div");
+      if (embedded) archiveSetup.className = "archive-setup-slot";
       hand = AnnotationComposer.choice(ThalamarkUI, {left: "Left-handed", right: "Right-handed"}, "left", "Launcher position");
       hand.disabled = true;
       hand.addEventListener("change", () => act(async () => {
@@ -522,7 +595,7 @@ globalThis.ThalamarkUI = (() => {
       privacy.append(element("summary", "Privacy and storage"),
         element("p", "Annotations and bookmarks live in this Safari profile. Anyone with access to the profile can read them. Copies and exports are plaintext."),
         element("p", "Thalamark uses no accounts, sync, or telemetry. Access to Safari and the device is part of your privacy boundary."));
-      controls.append(label("Launcher position", hand), siteControls, other, archiveSetup, privacy);
+      controls.append(label("Launcher position", hand), siteControls, other, privacy, archiveSetup);
     }
 
     function watch(changes, area) {
@@ -559,9 +632,10 @@ globalThis.ThalamarkUI = (() => {
       disposed = true;
       clearTimeout(refreshTimer);
       clearTimeout(lookupTimer);
+      passages?.disconnect();
       browser.storage.onChanged.removeListener(watch);
     };
   }
 
-  return {element, button, status, label, input, run, client, mount};
+  return {element, button, status, label, input, observePassages, passagePreview, run, client, mount};
 })();

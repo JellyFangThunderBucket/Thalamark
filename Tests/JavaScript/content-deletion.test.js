@@ -14,7 +14,11 @@ const records = ["00000000-0000-4000-8000-000000000000", "11111111-1111-4111-811
 
 function node(connected = false) {
   return {
-    style: {setProperty() {}}, parentNode: null, children: [],
+    style: {
+      setProperty(name, value) { this[name] = value; },
+      removeProperty(name) { delete this[name]; }
+    },
+    parentNode: null, children: [],
     get isConnected() { return connected || this.parentNode?.isConnected === true; },
     get childElementCount() { return this.children.length; },
     setAttribute() {},
@@ -61,7 +65,7 @@ async function fixture({fallback = false} = {}) {
   const location = {href: url};
   let load = () => Promise.resolve({enabled: true, records});
   const context = vm.createContext({
-    document, window, location, URL, innerWidth: 400, innerHeight: 800,
+    document, window, location, URL, crypto, innerWidth: 400, innerHeight: 800,
     CSS: {highlights}, Highlight: fallback ? undefined : Set,
     Solstice: {tokens: {active: "#9DD9D2"}},
     setTimeout(callback) { timers.push(callback); }, clearTimeout() {}, setInterval() {},
@@ -69,11 +73,12 @@ async function fixture({fallback = false} = {}) {
     addEventListener(type, callback) { events.set(type, callback); },
     MutationObserver: class { observe() {} disconnect() {} },
     Activity: {
+      panels: {search: "Search", notebook: "Notebook"},
       fit() {}, styles() {},
-      create() {
+      create(drawer, {onSelect}) {
         const shell = node();
         shells.push(shell);
-        const launcher = {shell, expanded: false, show() {}, expand(value) { this.expanded = value; }};
+        const launcher = {shell, drawer, select: onSelect, expanded: false, show() {}, expand(value) { this.expanded = value; }};
         launchers.push(launcher);
         return launcher;
       }
@@ -87,7 +92,9 @@ async function fixture({fallback = false} = {}) {
         : [position.start]
     },
     browser: {
-      runtime: {id: extension.id, sendMessage: () => load(), onMessage: {addListener: handler => { hooks.message = handler; }}},
+      runtime: {id: extension.id, getURL: path => "safari-web-extension://test/" + path,
+        sendMessage: message => message.type === "page.tab" ? Promise.resolve({id: 1}) : load(),
+        onMessage: {addListener: handler => { hooks.message = handler; }}},
       storage: {onChanged: {addListener: handler => { hooks.changed = handler; }}}
     }
   });
@@ -161,6 +168,25 @@ test("saved highlights restore while the activity bar waits for a Safari action 
   timers.shift()();
   await settle();
   assert.equal(shells[0].isConnected, false);
+});
+
+test("drawer height follows the active frame and resets on a panel switch", async () => {
+  const {hooks, launchers} = await fixture();
+  await hooks.message({type: "ui.toggle"}, extension);
+  const [launcher] = launchers;
+  await launcher.select("search");
+  const token = launcher.drawer.children[0].src.split("/").at(-2);
+  const height = "--thalamark-drawer-content-height";
+  const resize = {type: "ui.resizeDrawer", token, height: 245};
+  await hooks.message({...resize, token: undefined}, extension);
+  assert.equal(launcher.drawer.style[height], undefined);
+  await hooks.message(resize, extension);
+  assert.equal(launcher.drawer.style[height], "245px");
+
+  await launcher.select("notebook");
+  assert.equal(launcher.drawer.style[height], undefined);
+  await hooks.message(resize, extension);
+  assert.equal(launcher.drawer.style[height], undefined);
 });
 
 test("fallback highlights mount without injecting the activity bar", async () => {

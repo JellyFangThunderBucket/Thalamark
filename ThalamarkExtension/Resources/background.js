@@ -312,6 +312,10 @@
         if (ui.top) return;
         await sendTab(ui.source, {type: "ui.closeDrawer", token: message.token}).catch(() => {});
         return {};
+      case "ui.resizeDrawer":
+        if (ui.top || !Number.isSafeInteger(message.height) || message.height <= 0) return;
+        await sendTab(ui.source, {type: "ui.resizeDrawer", token: message.token, height: message.height});
+        return {};
       case "ui.rename": {
         if (!ui.top || !validName(message.name)) return error("Use an Archive name of 1–120 characters.");
         const stored = await browser.storage.local.get(nameKey);
