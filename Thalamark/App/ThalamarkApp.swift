@@ -25,14 +25,14 @@ struct ThalamarkApp: App {
                     Section {
                         Text("In Settings → Apps → Safari → Extensions, enable Thalamark.")
                         Text("Open a webpage in Safari. In the page menu, choose Thalamark and allow access on sites you want to annotate.")
-                        Text("Choose Thalamark from the page menu to show or hide the activity bar.")
+                        Text("Choose Thalamark from the page menu to show the floating launcher. Tap the launcher to open the annotation tools.")
                     } header: {
                         Text("Set up Safari").foregroundStyle(Color(uiColor: Self.structure))
                     }
                     .listRowBackground(Color(uiColor: Self.paper))
 
                     Section {
-                        Text("Thalamark adds highlights and notes to webpages.")
+                        Text("Thalamark adds highlights, underlines, and notes to webpages.")
                         Text("The name combines thalamos, Greek for inner chamber, with mark, an annotation or inscription.")
                     } header: {
                         Text("About").foregroundStyle(Color(uiColor: Self.structure))

@@ -11,6 +11,10 @@ body { margin: 0; }
 [hidden] { display: none !important; }
 
 #workspace {
+  position: fixed;
+  top: var(--thalamark-viewport-top, 0px);
+  left: var(--thalamark-viewport-left, 0px);
+  width: var(--thalamark-viewport-width, 100vw);
   height: var(--thalamark-viewport-height, 100dvh);
   box-sizing: border-box;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
@@ -25,6 +29,7 @@ body { margin: 0; }
 h1 { font-size: 17px; margin: 0 0 .45rem; }
 h2 { font-size: 15px; margin: .5rem 0 .2rem; }
 p, blockquote, form { margin: .42rem 0; }
+fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 ul { list-style: none; padding: 0; margin: .45rem 0; }
 li { padding: .42rem 0; border-top: 1px solid var(--rule); }
 button, select, input, textarea { font: inherit; }
@@ -74,9 +79,18 @@ button.important, .warning { background: var(--solstice-important); }
 a { color: inherit; }
 summary { display: list-item; align-content: center; }
 blockquote { white-space: pre-wrap; padding-left: .4rem; border-left: 2px solid var(--rule); }
-blockquote[data-mark="aqua"] { border-color: var(--solstice-active); }
-blockquote[data-mark="gold"] { border-color: var(--solstice-primary); }
-blockquote[data-mark="orange"] { border-color: var(--solstice-important); }
+blockquote[data-mark="aqua"] { --annotation-mark: var(--solstice-active); }
+blockquote[data-mark="gold"] { --annotation-mark: var(--solstice-primary); }
+blockquote[data-mark="orange"] { --annotation-mark: var(--solstice-important); }
+blockquote[data-mark] { border-color: var(--annotation-mark); }
+blockquote[data-style="highlight"] {
+  background: color-mix(in srgb, var(--annotation-mark) 28%, var(--solstice-paper));
+}
+blockquote[data-style="underline"], blockquote[data-style="note"] {
+  text-decoration: underline solid var(--annotation-mark) 2px;
+  text-underline-offset: .18em;
+}
+blockquote[data-style="note"] { text-decoration-style: dotted; }
 .markdown-note p, .markdown-note pre { white-space: pre-wrap; }
 .markdown-note ul, .markdown-note ol { padding-inline-start: 1.4rem; }
 .markdown-note ul { list-style: disc; }

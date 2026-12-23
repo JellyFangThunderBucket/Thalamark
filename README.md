@@ -8,7 +8,7 @@
   <i> the margins go deeper than we thought.</i>
 </p>
 
-Thalamark adds local highlights and notes to webpages in Safari. The name joins the Greek *thalamos* (inner chamber) with *mark* (annotation or inscription). Its symbol pairs an open margin with a single inscription stroke. The app and extension use the fixed Solstice palette. The original mark uses the same palette on the iOS icon and in Safari.
+Thalamark adds local highlights, underlines, and notes to webpages in Safari. The name joins the Greek *thalamos* (inner chamber) with *mark* (annotation or inscription). Its symbol pairs an open margin with a single inscription stroke. The existing icon opens the Solstice annotation tools. The unlocked Archive uses a neutral glass material.
 
 ## Before upgrading
 
@@ -20,27 +20,24 @@ Install upgrades in place with the same signing identity and bundle identifiers.
 
 1. Install the signed app. In **Settings → Apps → Safari → Extensions**, enable **Thalamark**.
 2. On an HTTP or HTTPS page, use Safari’s page menu to grant Thalamark persistent website access. Reload after changing website permissions.
-3. Choose Thalamark in Safari’s page menu to show or hide the activity bar. Open **Settings** in the bar to enable annotations for the current site.
-4. Select text and open **Annotations** to save a highlight. For each annotation, you can add a Markdown note, set tags, and choose an aqua, gold, or orange Solstice mark.
+3. Choose **Thalamark** in Safari’s page menu to show the floating launcher. Tap the launcher, then open **Settings** to enable annotations for the current site.
+4. Select text on the page, reopen the launcher, and choose **Annotate**, **Highlight**, or **Underline**. Review the selected passage, choose an aqua, gold, or orange Solstice color, and save. You can add a Markdown note and tags to any style.
 
-**Search** finds words across all saved URLs, page titles, quotes, notes, and tags on this device. Put a phrase in quotation marks to search for it together. **Bulk actions** changes marks, replaces tags, or deletes selected annotations. **Export JSON** and **Export plain text** include all saved annotations. The JSON retains the anchor and metadata. The text export includes the original note text.
+The toolbar collapses while you make a native webpage selection. Your selection stays available for Safari’s selection menu and the annotation composer. Opening the tools again leaves the quote available. Saved marks still restore on enabled sites, and the launcher appears on a webpage only after you choose Thalamark from Safari’s page menu.
 
-Thalamark tries the saved quote and adjacent context first, then checks for whitespace-only changes. When a match is unclear, the annotation stays in the drawer as unresolved. Select the intended text on the original page and use **Edit annotation → Reattach to current selection**. Notes display basic Markdown headings, lists, emphasis, code, and HTTP(S) links. HTML appears as text and Markdown images do not load.
+Set **Settings → Launcher position** to left-handed or right-handed. The launcher stays in that corner above Safari’s visible viewport edge. When a native selection handle gets close, the launcher gives it space. Drag the grip on the drawer’s outer edge or use its arrow keys. Thalamark remembers the chosen width and fits it to the current viewport.
 
-The left activity bar keeps **Annotations**, **Search**, and **Settings** and adds:
+**Notebook** shows this page’s annotations or all saved annotations. In **Edit annotation**, change the style, color, note, or tags while keeping the same anchor. Drafts save locally as you type, including when you close the drawer or change tools. A resumed creation draft keeps its original quote. Choose **Use current selection** to replace it deliberately.
 
-- **Share** opens the system share sheet for a page link or selected text when Web Share is available. The drawer offers a selectable copy when sharing is unavailable. You can also open Share in a Thalamark tab.
-- **Bookmarks** saves links locally. Use **Organize** to edit a title or move a link to a named folder. Select a bookmark to reopen it in Safari.
-- **Reading Mode** shows a plain-text preview and opens a full reader in a Thalamark tab. It extracts readable page text while skipping controls, navigation, and hidden content.
-- **Page Info** shows the title, domain, URL, readable word count, and reading-time estimate at 220 words per minute.
+**Search** finds words across saved URLs, titles, quotes, styles, notes, and tags. Put a phrase in quotation marks to search for it together. **Bulk actions** changes styles or colors, replaces tags, or deletes selected annotations. **Export JSON** and **Export plain text** in Notebook include all saved annotations.
 
-The activity bar starts closed on every page visit. Choose Thalamark in Safari’s page menu to open it. Saved highlights still restore on enabled sites. Deleting an annotation updates the highlight and open results once storage commits the change. Deletion persists across reloads and browser sessions. On pages that cannot embed a drawer, its tools open in a Thalamark tab.
+Thalamark tries the saved quote and adjacent context first, then checks for whitespace-only changes. When a match is unclear, select the intended text on the original page and use **Notebook → Edit annotation → Reattach to current selection**. Markdown notes display basic headings, lists, emphasis, code, and HTTP(S) links. HTML and Markdown image syntax appear as text.
 
-Drag the grip on the drawer’s right edge to resize it, or focus the grip and use the arrow keys. Thalamark remembers the width on the device and fits it to the available space. The icon bar stays along the left edge.
+**Settings → Other tools** keeps access to your saved bookmarks, Share, Reading Mode, and Page Info. These tools open in their own Thalamark tab.
 
 ## Open the Archive in Safari
 
-Open **Search** and type the exact configured Archive name, including capitalization. The default is **Private Archive** until you save a custom name. The one-time name setup in **Settings** disappears after saving. Select the protected Search result or press Enter to reach the passphrase prompt in a Thalamark-owned Safari tab. Submit the passphrase with Return or **Unlock**. After authentication succeeds, the vertical drawer closes and the bottom activity bar opens. **Files**, **Import**, and **Settings** open upward from the bar. Nested menus sit side by side when space permits and step back one panel at a time on narrow screens. Lock or Close removes the bar. To reopen the Archive after locking or reloading, use Search again.
+Open **Search** and type the exact configured Archive name, including capitalization. The default is **Private Archive** until you save a custom name. The one-time name setup in **Settings** disappears after saving. Select the protected Search result or press Enter to reach the passphrase prompt in a Thalamark-owned Safari tab. Submit the passphrase with Return or **Unlock**. After authentication, the Solstice tools close and the private horizontal bar opens against a translucent neutral workspace that adapts to system contrast and light or dark appearance. The webpage remains in its original Safari tab. **Files**, **Import**, and **Settings** open upward from the bar. Nested menus sit side by side when space permits and step back one panel at a time on narrow screens. Lock or Close clears the private view immediately and restores Solstice. To reopen the Archive after locking or reloading, use Search again.
 
 Change the name from **Settings → Discovery name** in the unlocked Archive. The new exact name takes effect upon saving. The one-time setup in regular Settings stays hidden.
 
@@ -52,11 +49,11 @@ Open an image’s **Preview** for a full-window view. Pinch to zoom, drag to pan
 
 Files and Photos imports support up to 25 MiB per file. The selected file representation’s bytes are preserved. Photos can provide a representation that differs from the original asset. Downloading creates a plaintext copy.
 
-To finish a migration using an existing encrypted transfer, unlock the Archive, choose **Import native transfer**, and enter the transfer passphrase. Verify the imported file in Safari. The importer recognizes the existing `.palimpsest-transfer` format and preserves the original name, type, timestamp, and bytes under the Safari Archive key.
+To finish a migration using an existing encrypted transfer, unlock the Archive, choose **Import native transfer**, and enter the transfer passphrase. Verify the imported file in Safari. Thalamark recognizes transfers from the earlier native build and preserves the original name, type, timestamp, and bytes under the Safari Archive key.
 
 ## Security and threat model
 
-- Everything lives in the local Safari profile. Thalamark has no accounts, cloud sync, telemetry, or passphrase recovery. Safari’s ordinary extension storage holds annotations, bookmarks, site preferences, and the discovery name. Anyone with access to that profile can read those items. Archive search and file names stay inside the authenticated workspace.
+- Everything lives in the local Safari profile. Thalamark has no accounts, cloud sync, telemetry, or passphrase recovery. Safari’s ordinary extension storage holds annotations, drafts, bookmarks, site preferences, and the discovery name. Anyone with access to that profile can read those items. Archive search and file names stay inside the authenticated workspace.
 - The Archive uses Web Crypto and extension-origin IndexedDB. PBKDF2-HMAC-SHA-256 derives a non-extractable AES-256 catalog key with 600,000 iterations and a random salt. This release keeps the same KDF cost. AES-GCM uses fresh nonces and authenticated catalog revisions and file IDs. Catalog, file, and key changes commit together in one IndexedDB transaction. Stale or inconsistent transactions fail closed.
 - Files imported in v0.7 get individual AES-256 data keys. A separate non-extractable wrapping key in IndexedDB protects each data key inside the encrypted catalog. Deleting a new file removes the ciphertext and its wrapping key together. Earlier files still use their original encryption and have ordinary authenticated deletion. Browser storage remnants, device backups, copies of the original key material, and plaintext downloads are outside the app’s erasure guarantee.
 - Authentication, catalog access, and file operations run only in the top-level Thalamark workspace. The Safari drawer only handles the discovery name and can request a one-time workspace launch. The containing app provides installation instructions and has no native Archive bridge.
@@ -70,10 +67,10 @@ Version 0.7 opens the existing flat and foldered catalog formats in place. Exist
 
 ## Build and verify
 
-The shared Xcode project and scheme are **Thalamark**. The app and embedded extension target iOS 18.0. Their existing signing identifiers are `com.jellyfangthunderbucket.palimpsest` and `com.jellyfangthunderbucket.palimpsest.extension`.
+The shared Xcode project and scheme are **Thalamark**. The app and embedded extension target iOS 18.0. Both retain their original bundle identifiers in the Xcode project for in-place upgrades.
 
 - Run `node --test Tests/JavaScript/*.test.js` using Node.js 22 or newer.
 - On macOS with Xcode, run `scripts/build-ipa.sh`. The verified unsigned arm64 device package is `build/Thalamark.ipa` with its SHA-256 checksum.
 - GitHub Actions builds for iOS Simulator and uploads the device IPA as the `Thalamark-unsigned` artifact. A version tag publishes `Thalamark.ipa` and `Thalamark.ipa.sha256` on its matching release. Sign the app and its embedded Safari extension with compatible identities before installing.
 
-Physical-device checks remain pending for Safari’s system share sheet, file pickers, drawer resizing and image pinch gestures, keyboard and rotation layout, persistence of per-file CryptoKeys in Safari, and an in-place Signulous upgrade on iPhone 17 Pro Max with iOS 27.
+Physical-device checks remain pending for native selection handles and the copy menu, Safari keyboard and rotation changes, underline painting, Archive glass compositing, drawer resizing, file pickers, and an in-place Signulous upgrade on iPhone 17 Pro Max with iOS 27.

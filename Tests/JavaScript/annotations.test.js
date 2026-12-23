@@ -189,6 +189,17 @@ test("sidebar messages preserve v1 records and keep Archive discovery in trusted
   assert.deepEqual(opened, [workspaceURL + "#settings/2"]);
 
   await dispatch({type: "ui.site", source, enabled: true}, workspace);
+  assert.ok((await dispatch({type: "ui.hand", source, hand: "right"}, page)).error);
+  assert.ok((await dispatch({type: "ui.hand", source, token, hand: "right"}, frame)).error);
+  assert.ok((await dispatch({type: "ui.hand", source, hand: "diagonal"}, workspace)).error);
+  assert.equal((await dispatch({type: "ui.hand", source, hand: "right"}, workspace)).error, undefined);
+  assert.equal((await dispatch({type: "ui.data", source, panel: "settings"}, workspace)).hand, "right");
+  assert.ok((await dispatch({type: "ui.capture", source}, page)).error);
+  assert.ok((await dispatch({type: "ui.capture", source, token}, frame)).error);
+  const capture = await dispatch({type: "ui.capture", source}, workspace);
+  assert.equal(capture.selection.anchor.exact, anchorData.exact);
+  assert.ok((await dispatch({type: "ui.create", source, draftID: randomUUID(),
+    patch: {style: "underline"}, selection: {...capture.selection, url: sibling}}, workspace)).error);
   const {record} = await dispatch({type: "ui.create", source, note: "Browser note"}, workspace);
   assert.ok(A.validID(record.id));
   assert.equal(record.title, literal);
@@ -208,11 +219,12 @@ test("sidebar messages preserve v1 records and keep Archive discovery in trusted
   await dispatch(edit, workspace);
   assert.equal((await dispatch({type: "ui.data", source, token}, frame)).records[0].note, literal);
   const update = {type: "ui.bulk", source, entries: [{url, id: record.id}],
-    patch: {mark: "gold", tags: ["Private research"]}};
+    patch: {mark: "gold", style: "underline", tags: ["Private research"]}};
   assert.ok((await dispatch(update, page)).error);
   assert.equal((await dispatch(update, workspace)).changed.length, 1);
   const projected = (await dispatch({type: "page.load", url}, page)).records[0];
   assert.equal(projected.mark, "gold");
+  assert.equal(projected.style, "underline");
   assert.equal(projected.tags, undefined);
   assert.equal(projected.note, undefined);
   assert.ok((await dispatch({type: "ui.reattach", source, url: sibling, id: record.id}, workspace)).error);
@@ -356,5 +368,13 @@ test("sidebar messages preserve v1 records and keep Archive discovery in trusted
   assert.equal((await dispatch(checkName, frame)).matches, false);
   assert.equal((await dispatch({...checkName, name: "Canceled name"}, frame)).matches, false);
   assert.equal(JSON.stringify(await dispatch(readSettings, workspace)).includes("New reading room"), false);
+
+  const draft = {type: "ui.create", source, draftID: randomUUID(),
+    patch: {style: "note", note: "Draft after reopening"}, selection: capture.selection};
+  assert.equal((await dispatch(draft, workspace)).record.id, draft.draftID);
+  assert.equal((await dispatch(draft, workspace)).record.id, draft.draftID);
+  const {records: afterDraft} = await dispatch({type: "page.load", url}, page);
+  assert.equal(afterDraft.length, 1);
+  assert.equal(afterDraft[0].style, "note");
 
 });

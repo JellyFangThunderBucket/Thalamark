@@ -10,17 +10,11 @@
   const drawer = document.createElement("main");
   drawer.id = "thalamark-drawer";
   drawer.className = "drawer-body";
-  const activity = Activity.create(drawer, {onSelect: select, onDismiss: dismiss});
+  const activity = Activity.create(drawer, {onSelect: select, onCollapse: () => show(null)});
   const navigation = PrivateNavigation.create(root);
   Activity.styles(document);
   Activity.fit(root, activity.resize);
-  const reopen = ThalamarkUI.button("Show Thalamark", () => {
-    activity.shell.hidden = false;
-    reopen.hidden = true;
-    activity.focus("search");
-  });
-  reopen.hidden = true;
-  root.append(activity.shell, reopen);
+  root.append(activity.shell);
   let current;
   let dispose;
   let viewRevision = 0;
@@ -54,7 +48,9 @@
     drawer.replaceChildren();
     current = panel;
     drawer.scrollTop = 0;
+    activity.shell.hidden = false;
     drawer.classList.toggle("thalamark-reader", panel === "reading");
+    if (panel) activity.expand(true);
     activity.show(panel === "archive" ? "search" : panel);
     if (panel === "archive") {
       drawer.append(ThalamarkUI.element("p", "Opening Archive…"));
@@ -65,7 +61,13 @@
           return;
         }
         dispose = ArchiveUI.mount(drawer, {
-          surface: root, navigation, onPrompt: visible => activity.show(visible ? "search" : null),
+          surface: root, navigation, onPrompt: visible => {
+            activity.shell.hidden = !visible;
+            if (visible) {
+              activity.expand(true, true);
+              activity.show("search", true);
+            } else activity.expand(false, true);
+          },
           onClose: message => show("search", message)
         });
       }, () => {
@@ -82,19 +84,13 @@
     show(current === panel || (current === "archive" && panel === "search") ? null : panel);
   }
 
-  function dismiss() {
-    show(null);
-    activity.shell.hidden = true;
-    reopen.hidden = false;
-    reopen.focus();
-  }
-
   if (route === "open") {
     // The address is a one-time navigation receipt. Archive authentication is separate.
+    const requested = viewRevision;
     request("ui.consumeArchive", {launch: value}).then(() => {
-      if (!current && !activity.shell.hidden) show("archive");
+      if (viewRevision === requested) show("archive");
     }, () => {
-      if (!current && !activity.shell.hidden) show("search");
+      if (viewRevision === requested) show("search");
     }).finally(() => {
       history.replaceState(null, "", "#search");
     });

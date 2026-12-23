@@ -2,10 +2,12 @@
 
 globalThis.PageTools = (() => {
   const A = globalThis.AnnotationData ?? require("./annotations.js");
-  const panels = Object.freeze({
-    annotations: "Annotations", search: "Search", share: "Share", bookmarks: "Bookmarks",
-    reading: "Reading Mode", info: "Page Info", settings: "Settings"
+  const primary = Object.freeze({
+    annotations: "Annotate", highlight: "Highlight", underline: "Underline", notebook: "Notebook",
+    search: "Search", settings: "Settings"
   });
+  const extra = Object.freeze({bookmarks: "Bookmarks", share: "Share", reading: "Reading Mode", info: "Page Info"});
+  const panels = Object.freeze({...primary, ...extra});
   const bookmarkKey = "bookmarks:v1";
   const pagePanels = new Set(["share", "reading", "info"]);
   const folderLimit = 80;
@@ -101,7 +103,8 @@ globalThis.PageTools = (() => {
     return bucket.items;
   }
 
-  return {panels, pagePanels, bookmarkKey, folderLimit, titleLimit, metadata, summarize, words, bookmarkFields, bookmarkList};
+  return {primary, extra, panels, pagePanels, bookmarkKey, folderLimit, titleLimit, metadata, summarize, words,
+    bookmarkFields, bookmarkList};
 })();
 
 if (typeof module !== "undefined") module.exports = globalThis.PageTools;
