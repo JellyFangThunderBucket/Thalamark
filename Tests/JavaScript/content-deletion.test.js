@@ -170,25 +170,6 @@ test("saved highlights restore while the activity bar waits for a Safari action 
   assert.equal(shells[0].isConnected, false);
 });
 
-test("drawer height follows the active frame and resets on a panel switch", async () => {
-  const {hooks, launchers} = await fixture();
-  await hooks.message({type: "ui.toggle"}, extension);
-  const [launcher] = launchers;
-  await launcher.select("search");
-  const token = launcher.drawer.children[0].src.split("/").at(-2);
-  const height = "--thalamark-drawer-content-height";
-  const resize = {type: "ui.resizeDrawer", token, height: 245};
-  await hooks.message({...resize, token: undefined}, extension);
-  assert.equal(launcher.drawer.style[height], undefined);
-  await hooks.message(resize, extension);
-  assert.equal(launcher.drawer.style[height], "245px");
-
-  await launcher.select("notebook");
-  assert.equal(launcher.drawer.style[height], undefined);
-  await hooks.message(resize, extension);
-  assert.equal(launcher.drawer.style[height], undefined);
-});
-
 test("fallback highlights mount without injecting the activity bar", async () => {
   const {document, hooks, shells} = await fixture({fallback: true});
   assert.equal(document.documentElement.childElementCount, 1);

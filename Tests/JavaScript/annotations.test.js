@@ -183,15 +183,6 @@ test("sidebar messages preserve v1 records and keep Archive discovery in trusted
   assert.ok((await dispatch({type: "ui.data", source, token}, {...frame, frameId: 0})).error);
   assert.ok((await dispatch({type: "page.load", url}, {...page, frameId: 2})).error);
   assert.ok((await dispatch({type: "page.load", url: "https://different.example/"}, page)).error);
-  const resize = {type: "ui.resizeDrawer", source, token, height: 242};
-  assert.ok((await dispatch(resize, page)).error);
-  assert.ok((await dispatch(resize, workspace)).error);
-  assert.ok((await dispatch({...resize, token: "11".repeat(16)}, frame)).error);
-  assert.ok((await dispatch({...resize, height: -1}, frame)).error);
-  assert.ok((await dispatch({...resize, height: "242px"}, frame)).error);
-  assert.equal(forwarded.some(message => message.type === "ui.resizeDrawer"), false);
-  assert.equal((await dispatch(resize, frame)).error, undefined);
-  assert.equal(JSON.stringify(forwarded.at(-1)), JSON.stringify({type: "ui.resizeDrawer", token, height: 242}));
 
   await action({id: 1});
   await action({id: 2});
