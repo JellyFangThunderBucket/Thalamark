@@ -149,6 +149,7 @@ globalThis.Activity = (() => {
       position: absolute;
       bottom: var(--thalamark-bottom);
       left: calc(var(--thalamark-left) + var(--thalamark-launch-size) + var(--thalamark-gap));
+      height: var(--thalamark-available-height);
       pointer-events: none;
       transform: var(--thalamark-drawer-transform, none);
       opacity: var(--thalamark-drawer-opacity, 1);
@@ -158,10 +159,13 @@ globalThis.Activity = (() => {
       right: calc(var(--thalamark-right) + var(--thalamark-launch-size) + var(--thalamark-gap));
       left: auto;
     }
+    @media (min-width: 820px) {
+      .thalamark-drawer-track { height: min(620px, var(--thalamark-available-height)); }
+    }
     .thalamark-drawer {
       box-sizing: border-box;
       inline-size: var(--thalamark-drawer-width, 38vw);
-      max-block-size: var(--thalamark-available-height);
+      height: 100%;
       padding: 0;
       overflow: auto;
       overscroll-behavior: contain;
@@ -172,13 +176,7 @@ globalThis.Activity = (() => {
       box-shadow: 0 5px 18px color-mix(in srgb, var(--solstice-structure) 13%, transparent);
       pointer-events: none;
     }
-    @media (min-width: 820px) {
-      .thalamark-drawer { max-block-size: min(620px, var(--thalamark-available-height)); }
-    }
-    .thalamark-drawer:has(> iframe) {
-      block-size: calc(var(--thalamark-drawer-content-height, 12rem) + 2px);
-      overflow: hidden;
-    }
+    .thalamark-drawer:has(> iframe) { overflow: hidden; }
     .thalamark-drawer.is-open { pointer-events: auto; }
     .thalamark-drawer.is-open.drawer-body { padding: 12px; }
     .thalamark-drawer.is-open.thalamark-reader {

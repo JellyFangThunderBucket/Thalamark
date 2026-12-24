@@ -76,7 +76,6 @@
     clearTimeout(drawerTimer);
     current = undefined;
     drawer.replaceChildren();
-    drawer.style.removeProperty("--thalamark-drawer-content-height");
     activity.show(null);
   }
 
@@ -368,7 +367,7 @@
       render();
       return Promise.resolve({});
     }
-    if (!["ui.context", "ui.selection", "ui.saved", "ui.page", "ui.closeDrawer", "ui.resizeDrawer"].includes(message?.type) ||
+    if (!["ui.context", "ui.selection", "ui.saved", "ui.page", "ui.closeDrawer"].includes(message?.type) ||
         (message.token !== undefined && message.token !== current?.token)) return;
     if (message.type === "ui.context") {
       // Context queries can originate from a paired frame or a trusted workspace.
@@ -381,12 +380,6 @@
     if (message.type === "ui.selection") return Promise.resolve(readSelection());
     if (message.type === "ui.closeDrawer") {
       if (message.token && current) closeDrawer();
-      return Promise.resolve({});
-    }
-    if (message.type === "ui.resizeDrawer") {
-      if (message.token && current && Number.isSafeInteger(message.height) && message.height > 0) {
-        drawer.style.setProperty("--thalamark-drawer-content-height", message.height + "px");
-      }
       return Promise.resolve({});
     }
     if (message.type === "ui.page") {

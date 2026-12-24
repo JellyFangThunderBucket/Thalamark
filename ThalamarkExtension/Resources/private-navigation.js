@@ -2,7 +2,6 @@
 
 globalThis.PrivateNavigation = (() => {
   const compactWidth = 238;
-  const panelWidth = 368;
   const gap = 7;
 
   function placement(available, anchor, widths) {
@@ -10,6 +9,42 @@ globalThis.PrivateNavigation = (() => {
     const compact = widths.length > 1 && total > available;
     const width = Math.min(available, compact ? widths.at(-1) : total);
     return {compact, width, left: Math.max(0, Math.min(anchor, available - width))};
+  }
+
+  function svg(paths, {viewBox = "0 0 24 24", fill = "none", strokeWidth = "1.8", cls = ""} = {}) {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    node.setAttribute("viewBox", viewBox);
+    node.setAttribute("aria-hidden", "true");
+    node.setAttribute("fill", fill);
+    if (fill === "none") {
+      node.setAttribute("stroke", "currentColor");
+      node.setAttribute("stroke-width", strokeWidth);
+      node.setAttribute("stroke-linecap", "round");
+      node.setAttribute("stroke-linejoin", "round");
+    }
+    if (cls) node.setAttribute("class", cls);
+    for (const spec of paths) {
+      const el = document.createElementNS(node.namespaceURI, spec.tag ?? "path");
+      for (const [k, v] of Object.entries(spec.attrs ?? {d: spec})) el.setAttribute(k, v);
+      node.append(el);
+    }
+    return node;
+  }
+
+  function dotsIcon() {
+    return svg([
+      {tag: "circle", attrs: {cx: "12", cy: "5.5", r: "1.8"}},
+      {tag: "circle", attrs: {cx: "12", cy: "12", r: "1.8"}},
+      {tag: "circle", attrs: {cx: "12", cy: "18.5", r: "1.8"}}
+    ], {fill: "currentColor"});
+  }
+
+  function backIcon() {
+    return svg(["M19 12H5", "m11 6-6 6 6 6"], {cls: "private-drawer-back-icon"});
+  }
+
+  function arrowIcon() {
+    return svg(["M5 12h14", "m13 6 6 6-6 6"], {strokeWidth: "1.7", cls: "private-drawer-arrow"});
   }
 
   function row(label, icon, action, {submenu = false, important = false} = {}) {
@@ -28,193 +63,573 @@ globalThis.PrivateNavigation = (() => {
     return button;
   }
 
-  function rise(node, distance) {
-    const spring = Activity.spring(position => {
-      node.style.setProperty("--glass-travel", (1 - position) * distance + "px");
-      node.style.setProperty("--glass-opacity", Math.max(0, Math.min(1, position)));
-    });
+  function animate(paint) {
+    const spring = Activity.spring(paint);
     spring(0, true);
     spring(1);
     return () => spring(0, true);
   }
 
+  function wipeInputs(node) {
+    if (!node) return;
+    for (const field of node.querySelectorAll("input, textarea")) field.value = "";
+  }
+
   // The workspace calls show only after real Archive authentication.
   function create(root) {
     const U = ThalamarkUI;
-    const buttons = new Map();
-    let stack = [];
-    let owner;
+    const handKey = globalThis.AnnotationData?.handKey ?? "launcher-hand:v1";
+    const validHand = value => value === "left" || value === "right";
     let layer;
-    let bar;
-    let cascade;
+    let mainCanvas;
+    let scrim;
+    let drawer;
+    let drawerTrigger;
+    let drawerNavBtn;
+    let drawerTitle;
+    let drawerBody;
+    let dotTrigger;
+    let dotPopover;
+    let searchTrigger;
+    let searchBar;
+    let searchInput;
+    let sheet;
+    let sheetNavBtn;
+    let sheetTitle;
+    let sheetBody;
+    let toastNode;
+    let toastTimer;
     let listeners;
-    let observer;
-    let stopBar;
+    let handObserved = false;
+    let hand = "left";
+    let drawerStack = [];
+    let sheetStack = [];
+    let drawerOpen = false;
+    let dotOpen = false;
+    let searchOpen = false;
+    let mainCleanup;
+    let stopLayer;
+    let stopDrawer;
+    let stopPopover;
+    let stopSheet;
+    let onSearchChange;
+    let onSearchClose;
 
-    function layout() {
-      if (!layer || !stack.length) return;
-      const bounds = layer.getBoundingClientRect();
-      if (!bounds.width) return;
-      const anchor = buttons.get(owner).getBoundingClientRect().left - bounds.left;
-      const {compact, width, left} = placement(bounds.width, anchor, stack.map(entry => entry.width));
-      cascade.style.inlineSize = width + "px";
-      cascade.style.left = left + "px";
-      for (const [index, entry] of stack.entries()) {
-        entry.node.hidden = compact && index !== stack.length - 1;
-        entry.node.style.inlineSize = compact || stack.length === 1 ? width + "px" : entry.width + "px";
-      }
+    function applyHand(value) {
+      hand = validHand(value) ? value : "left";
+      if (layer) layer.dataset.hand = hand;
     }
 
-    function closeFrom(index) {
-      for (const entry of stack.splice(index).reverse()) {
-        entry.trigger?.setAttribute("aria-expanded", "false");
-        entry.node.remove();
+    function syncScrim() {
+      if (!scrim) return;
+      scrim.hidden = !(drawerOpen || sheetStack.length > 0);
+    }
+
+    function closePopover(restoreFocus = false) {
+      if (!dotOpen || !dotPopover) return;
+      dotOpen = false;
+      dotPopover.hidden = true;
+      dotTrigger?.setAttribute("aria-expanded", "false");
+      stopPopover?.();
+      stopPopover = undefined;
+      if (restoreFocus) dotTrigger?.focus({preventScroll: true});
+    }
+
+    function clearDrawerStack() {
+      for (const entry of drawerStack.splice(0).reverse()) entry.cleanup?.();
+      wipeInputs(drawerBody);
+      drawerBody?.replaceChildren();
+    }
+
+    function closeDrawer(restoreFocus = false) {
+      if (!drawerOpen || !drawer) return;
+      drawerOpen = false;
+      drawer.hidden = true;
+      drawer.setAttribute("aria-hidden", "true");
+      drawerTrigger?.setAttribute("aria-expanded", "false");
+      stopDrawer?.();
+      stopDrawer = undefined;
+      clearDrawerStack();
+      syncScrim();
+      if (restoreFocus) drawerTrigger?.focus({preventScroll: true});
+    }
+
+    function closeSheetFrom(index) {
+      for (const entry of sheetStack.splice(index).reverse()) {
         entry.cleanup?.();
-        for (const field of entry.node.querySelectorAll("input, textarea")) field.value = "";
-        entry.node.replaceChildren();
-        entry.stop();
+        wipeInputs(entry.content);
+      }
+      if (!sheet) return;
+      if (!sheetStack.length) {
+        sheet.hidden = true;
+        sheetBody?.replaceChildren();
+        stopSheet?.();
+        stopSheet = undefined;
+      } else {
+        renderSheetTop();
+      }
+      syncScrim();
+    }
+
+    function closeSheets(restoreFocus = false) {
+      if (!sheetStack.length) return;
+      const trigger = sheetStack[0]?.trigger;
+      closeSheetFrom(0);
+      if (restoreFocus) trigger?.focus?.({preventScroll: true});
+    }
+
+    function closeSearch(notify = false) {
+      if (!searchOpen || !searchBar) return;
+      searchOpen = false;
+      searchBar.hidden = true;
+      searchTrigger?.setAttribute("aria-expanded", "false");
+      if (searchInput) searchInput.value = "";
+      if (notify) onSearchClose?.();
+    }
+
+    function renderDrawerTop() {
+      const current = drawerStack.at(-1);
+      if (!current || !drawerBody) return;
+      const isRoot = drawerStack.length <= 1;
+      drawerTitle.textContent = current.title;
+      const navLabel = isRoot ? "Close menu" : "Back";
+      drawerNavBtn.setAttribute("aria-label", navLabel);
+      drawerNavBtn.title = navLabel;
+      drawerNavBtn.replaceChildren(isRoot ? Activity.icon("close") : backIcon());
+      drawerBody.replaceChildren();
+      for (const section of current.sections ?? []) {
+        if (section.divider) {
+          const hr = U.element("hr");
+          hr.className = "private-drawer-divider";
+          hr.setAttribute("aria-hidden", "true");
+          drawerBody.append(hr);
+        }
+        if (section.label) {
+          const label = U.element("div", section.label);
+          label.className = "private-drawer-section";
+          drawerBody.append(label);
+        }
+        for (const item of section.rows ?? []) {
+          const button = U.button(item.label, event => item.action?.(event, button));
+          button.className = "private-drawer-row";
+          if (item.active) button.setAttribute("aria-current", "page");
+          const textWrap = U.element("span");
+          textWrap.className = "private-drawer-row-text";
+          textWrap.append(U.element("span", item.label));
+          if (item.sub) {
+            const sub = U.element("span", item.sub);
+            sub.className = "private-drawer-row-sub";
+            textWrap.append(sub);
+          }
+          button.replaceChildren(textWrap);
+          if (item.submenu) button.append(arrowIcon());
+          drawerBody.append(button);
+        }
       }
     }
 
-    function closeMenu() {
-      if (!owner) return;
-      buttons.get(owner)?.setAttribute("aria-expanded", "false");
-      closeFrom(0);
-      owner = undefined;
-      cascade.hidden = true;
+    function renderSheetTop() {
+      const current = sheetStack.at(-1);
+      if (!current || !sheetBody) return;
+      const nested = sheetStack.length > 1;
+      sheetTitle.textContent = current.title;
+      const navLabel = nested ? "Back" : "Close";
+      sheetNavBtn.setAttribute("aria-label", navLabel);
+      sheetNavBtn.title = navLabel;
+      sheetNavBtn.replaceChildren(nested ? backIcon() : Activity.icon("close"));
+      sheetBody.replaceChildren(current.content);
+      if (current.focus !== false) {
+        const first = current.content.querySelector?.("button, input, select, textarea, a") ?? sheetNavBtn;
+        if (first && !first.matches?.("input[type=password], input[type=text], input[type=search]")) {
+          first.focus?.({preventScroll: true});
+        } else {
+          sheet.tabIndex = -1;
+          sheet.focus?.({preventScroll: true});
+        }
+      }
     }
 
     function back() {
-      const parent = stack.at(-1)?.trigger;
-      if (stack.length <= 1) {
-        const button = buttons.get(owner);
-        closeMenu();
-        button?.focus({preventScroll: true});
-      } else {
-        closeFrom(stack.length - 1);
-        layout();
-        parent?.focus({preventScroll: true});
-      }
-    }
-
-    function outside(event) {
-      if (owner && !root.querySelector("dialog[open]") &&
-          !bar.contains(event.target) && !cascade.contains(event.target)) closeMenu();
-    }
-
-    function keyboard(event) {
-      if (!event.isTrusted || root.querySelector("dialog[open]")) return;
-      if (bar.contains(event.target)) {
-        const controls = [...buttons.values()];
-        const index = controls.indexOf(event.target);
-        const byKey = {ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: controls.length - 1};
-        if (index >= 0 && Object.hasOwn(byKey, event.key)) {
-          controls[(byKey[event.key] + controls.length) % controls.length].focus();
-          event.preventDefault();
-          return;
-        }
-      }
-      if (!owner) return;
-      if (event.key === "Escape") {
-        event.preventDefault();
-        back();
+      if (sheetStack.length > 1) {
+        const trigger = sheetStack.at(-1)?.trigger;
+        closeSheetFrom(sheetStack.length - 1);
+        trigger?.focus?.({preventScroll: true});
         return;
       }
-      if (!["ArrowUp", "ArrowDown"].includes(event.key)) return;
-      const menu = event.target.closest(".private-menu");
-      if (!menu) return;
-      const rows = [...menu.querySelectorAll(".private-row:not(:disabled)")];
-      const index = rows.indexOf(event.target);
-      if (index < 0 || !rows.length) return;
-      event.preventDefault();
-      const offset = event.key === "ArrowDown" ? 1 : -1;
-      rows[(index + offset + rows.length) % rows.length].focus();
+      if (sheetStack.length === 1) {
+        closeSheets(true);
+        return;
+      }
+      if (drawerOpen && drawerStack.length > 1) {
+        const finished = drawerStack.pop();
+        finished.cleanup?.();
+        renderDrawerTop();
+        drawerBody.querySelector?.("button")?.focus?.({preventScroll: true});
+        return;
+      }
+      if (drawerOpen) {
+        closeDrawer(true);
+        return;
+      }
+      if (dotOpen) {
+        closePopover(true);
+        return;
+      }
+      if (searchOpen) {
+        closeSearch(true);
+        searchTrigger?.focus?.({preventScroll: true});
+      }
+    }
+
+    function toast(message) {
+      if (!toastNode || !message) return;
+      toastNode.textContent = message;
+      toastNode.hidden = false;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        if (toastNode) {
+          toastNode.hidden = true;
+          toastNode.textContent = "";
+        }
+      }, 2400);
+    }
+
+    function handleOutside(event) {
+      if (!dotOpen) return;
+      if (!dotPopover.contains(event.target) && !dotTrigger.contains(event.target)) closePopover(false);
+    }
+
+    function handleKeydown(event) {
+      if (!event.isTrusted) return;
+      if (root.querySelector?.("dialog[open]")) return;
+      if (event.key === "Escape") {
+        if (sheetStack.length || drawerOpen || dotOpen || searchOpen) {
+          event.preventDefault();
+          back();
+        }
+        return;
+      }
+      if (dotOpen && ["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) {
+        const items = [...dotPopover.querySelectorAll(".private-popover-item:not(:disabled)")];
+        if (!items.length) return;
+        const index = items.indexOf(document.activeElement);
+        event.preventDefault();
+        if (event.key === "Home") items[0].focus();
+        else if (event.key === "End") items.at(-1).focus();
+        else {
+          const offset = event.key === "ArrowDown" ? 1 : -1;
+          items[(index + offset + items.length) % items.length].focus();
+        }
+      }
     }
 
     function remove() {
       if (!layer) return;
-      closeMenu();
-      listeners.abort();
-      observer.disconnect();
+      clearTimeout(toastTimer);
+      closePopover(false);
+      closeDrawer(false);
+      closeSheets(false);
+      closeSearch(false);
+      mainCleanup?.();
+      mainCleanup = undefined;
+      wipeInputs(mainCanvas);
+      mainCanvas?.replaceChildren();
+      listeners?.abort();
+      listeners = undefined;
+      stopLayer?.();
+      stopLayer = undefined;
       layer.remove();
-      stopBar();
       root.classList.remove("has-private-navigation");
       delete document.documentElement.dataset.appearance;
-      layer = undefined;
-      buttons.clear();
+      layer = mainCanvas = scrim = drawer = drawerTrigger = drawerNavBtn = drawerTitle = drawerBody = undefined;
+      dotTrigger = dotPopover = searchTrigger = searchBar = searchInput = undefined;
+      sheet = sheetNavBtn = sheetTitle = sheetBody = toastNode = undefined;
+      onSearchChange = onSearchClose = undefined;
+      handObserved = false;
     }
 
-    function show(commands) {
+    function show(config = {}) {
       if (layer || document.visibilityState === "hidden") return;
+      const options = Array.isArray(config) ? {} : config;
+      listeners = new AbortController();
       layer = U.element("div");
       layer.className = "private-layer";
-      bar = U.element("nav");
-      bar.className = "private-navigation";
-      bar.setAttribute("aria-label", "Private workspace");
-      cascade = U.element("div");
-      cascade.className = "private-cascade";
-      cascade.hidden = true;
-      for (const {name, icon, action, menu} of commands) {
-        const button = U.button(name, event => {
-          if (menu && name === owner) closeMenu();
-          else action(event);
-        });
-        button.replaceChildren(Activity.icon(icon), U.element("span", name));
-        if (menu) button.setAttribute("aria-expanded", "false");
-        buttons.set(name, button);
-        bar.append(button);
+      layer.dataset.hand = hand;
+
+      if (globalThis.browser?.storage?.local) {
+        browser.storage.local.get(handKey).then(items => {
+          if (!handObserved && layer) applyHand(items[handKey]);
+        }).catch(() => {});
+        const watchHand = (changes, area) => {
+          if (area !== "local" || !Object.hasOwn(changes, handKey)) return;
+          handObserved = true;
+          applyHand(changes[handKey].newValue);
+        };
+        browser.storage.onChanged?.addListener(watchHand);
+        listeners.signal.addEventListener("abort", () => {
+          browser.storage.onChanged?.removeListener(watchHand);
+        }, {once: true});
       }
-      layer.append(bar, cascade);
+
+      const topbar = U.element("header");
+      topbar.className = "private-topbar";
+      const brandGroup = U.element("div");
+      brandGroup.className = "private-brand-group";
+      drawerTrigger = U.button("Open Archive menu", () => {
+        if (drawerOpen) closeDrawer(false);
+        else if (options.onOpenDrawer) options.onOpenDrawer();
+      });
+      drawerTrigger.className = "private-icon-btn private-drawer-trigger";
+      drawerTrigger.replaceChildren(Activity.icon("thalamark"));
+      drawerTrigger.setAttribute("aria-label", "Open Archive menu");
+      drawerTrigger.setAttribute("aria-expanded", "false");
+      drawerTrigger.setAttribute("aria-controls", "private-archive-drawer");
+      const brandTitle = U.element("span", options.title ?? "Archive");
+      brandTitle.className = "private-brand-title";
+      brandGroup.append(drawerTrigger, brandTitle);
+
+      const utilityGroup = U.element("div");
+      utilityGroup.className = "private-utility-group";
+      if (options.onSearchChange) {
+        onSearchChange = options.onSearchChange;
+        onSearchClose = options.onSearchClose;
+        searchTrigger = U.button("Search Archive", () => openSearch());
+        searchTrigger.className = "private-icon-btn";
+        searchTrigger.replaceChildren(Activity.icon("search"));
+        searchTrigger.setAttribute("aria-label", "Search Archive");
+        searchTrigger.setAttribute("aria-expanded", "false");
+        utilityGroup.append(searchTrigger);
+      }
+
+      dotTrigger = U.button("Archive controls", () => {
+        if (dotOpen) closePopover(false);
+        else openPopover(options.dotItems ?? []);
+      });
+      dotTrigger.className = "private-dot-trigger";
+      dotTrigger.replaceChildren(dotsIcon());
+      dotTrigger.setAttribute("aria-label", "Archive controls");
+      dotTrigger.setAttribute("aria-haspopup", "menu");
+      dotTrigger.setAttribute("aria-expanded", "false");
+      dotTrigger.setAttribute("aria-controls", "private-dot-popover");
+      utilityGroup.append(dotTrigger);
+
+      topbar.append(brandGroup, utilityGroup);
+
+      if (options.onSearchChange) {
+        searchBar = U.element("div");
+        searchBar.className = "private-search-bar";
+        searchBar.hidden = true;
+        const searchBack = U.button("Close search", () => {
+          closeSearch(true);
+          searchTrigger?.focus?.({preventScroll: true});
+        });
+        searchBack.className = "private-icon-btn private-search-back";
+        searchBack.replaceChildren(backIcon());
+        searchBack.setAttribute("aria-label", "Close search");
+        searchInput = U.input("search", 1024);
+        searchInput.className = "private-search-input";
+        searchInput.placeholder = "Search names, folders, or types";
+        searchInput.autocomplete = "off";
+        searchInput.spellcheck = false;
+        searchInput.setAttribute("aria-label", "Search Archive");
+        searchInput.addEventListener("input", () => onSearchChange?.(searchInput.value));
+        searchBar.append(searchBack, searchInput);
+        topbar.append(searchBar);
+      }
+
+      mainCanvas = U.element("main");
+      mainCanvas.className = "private-main";
+      mainCanvas.setAttribute("aria-label", "Archive files");
+
+      scrim = U.element("div");
+      scrim.className = "private-scrim";
+      scrim.hidden = true;
+      scrim.addEventListener("click", event => {
+        if (!event.isTrusted) return;
+        if (sheetStack.length) closeSheets(true);
+        else closeDrawer(true);
+      });
+
+      drawer = U.element("nav");
+      drawer.id = "private-archive-drawer";
+      drawer.className = "private-drawer";
+      drawer.hidden = true;
+      drawer.setAttribute("aria-hidden", "true");
+      drawer.setAttribute("aria-label", "Archive navigation");
+      const drawerHeader = U.element("div");
+      drawerHeader.className = "private-drawer-header";
+      drawerNavBtn = U.button("Close menu", () => back());
+      drawerNavBtn.className = "private-icon-btn";
+      const drawerMark = U.element("div");
+      drawerMark.className = "private-drawer-mark";
+      drawerTitle = U.element("span", "Archive");
+      drawerTitle.className = "private-brand-title";
+      drawerMark.append(Activity.icon("thalamark"), drawerTitle);
+      drawerHeader.append(drawerNavBtn, drawerMark);
+      drawerBody = U.element("div");
+      drawerBody.className = "private-drawer-body";
+      drawer.append(drawerHeader, drawerBody);
+
+      dotPopover = U.element("div");
+      dotPopover.id = "private-dot-popover";
+      dotPopover.className = "private-dot-popover";
+      dotPopover.hidden = true;
+      dotPopover.setAttribute("role", "menu");
+      dotPopover.setAttribute("aria-label", "Archive controls");
+
+      sheet = U.element("section");
+      sheet.className = "private-sheet";
+      sheet.hidden = true;
+      sheet.setAttribute("role", "dialog");
+      sheet.setAttribute("aria-modal", "true");
+      const handle = U.element("div");
+      handle.className = "private-sheet-handle";
+      handle.setAttribute("aria-hidden", "true");
+      const sheetHeader = U.element("header");
+      sheetHeader.className = "private-sheet-header";
+      sheetNavBtn = U.button("Close", () => back());
+      sheetNavBtn.className = "private-icon-btn";
+      sheetTitle = U.element("h2", "");
+      sheetHeader.append(sheetNavBtn, sheetTitle);
+      sheetBody = U.element("div");
+      sheetBody.className = "private-sheet-body";
+      sheet.append(handle, sheetHeader, sheetBody);
+
+      toastNode = U.element("p");
+      toastNode.className = "private-toast";
+      toastNode.hidden = true;
+      toastNode.setAttribute("role", "status");
+
+      layer.append(topbar, mainCanvas, scrim, drawer, dotPopover, sheet, toastNode);
       root.append(layer);
       document.documentElement.dataset.appearance = "archive";
       root.classList.add("has-private-navigation");
-      stopBar = rise(bar, 14);
-      listeners = new AbortController();
-      document.addEventListener("pointerdown", outside, {signal: listeners.signal});
-      document.addEventListener("keydown", keyboard, {signal: listeners.signal});
-      observer = new ResizeObserver(layout);
-      observer.observe(layer);
+      stopLayer = animate(position => {
+        layer.style.setProperty("--console-shift", (1 - position) * 10 + "px");
+        layer.style.setProperty("--console-opacity", Math.max(0, Math.min(1, position)));
+      });
+      document.addEventListener("pointerdown", handleOutside, {signal: listeners.signal});
+      document.addEventListener("keydown", handleKeydown, {signal: listeners.signal});
     }
 
-    function push(title, content, {wide = false, menu = !wide, trigger, cleanup, focus = true} = {}) {
-      if (!layer || !owner) return;
-      const parent = trigger ? stack.findIndex(entry => entry.node.contains(trigger)) : -1;
-      if (parent >= 0) closeFrom(parent + 1);
-      const node = U.element("section");
-      node.className = "private-panel" + (menu ? " private-menu" : "");
-      node.setAttribute("aria-label", title);
-      const header = U.element("header");
-      const previous = U.button(stack.length ? "Back" : "Close menu", back);
-      previous.className = "private-back";
-      previous.replaceChildren(Activity.icon(stack.length ? "dismiss" : "close"));
-      previous.title = stack.length ? "Back" : "Close menu";
-      previous.setAttribute("aria-label", previous.title);
-      header.append(previous, U.element("h2", title));
-      node.append(header, content);
-      cascade.append(node);
-      cascade.hidden = false;
-      stack.push({node, width: wide ? panelWidth : compactWidth, trigger, cleanup, stop: rise(node, 9)});
-      trigger?.setAttribute("aria-expanded", "true");
-      layout();
-      if (focus) {
-        const first = content.querySelector("button, input, a") ?? previous;
-        if (!first.matches("input[type=password],input[type=text]")) first.focus({preventScroll: true});
-        else {
-          node.tabIndex = -1;
-          node.focus({preventScroll: true});
+    function openPopover(items) {
+      if (!layer || !dotPopover) return;
+      closeDrawer(false);
+      closeSheets(false);
+      dotPopover.replaceChildren();
+      const eyebrow = U.element("div", "Archive session");
+      eyebrow.className = "private-popover-eyebrow";
+      dotPopover.append(eyebrow);
+      const list = typeof items === "function" ? items() : items;
+      for (const item of list) {
+        if (item.divider) {
+          const hr = U.element("hr");
+          hr.className = "private-drawer-divider";
+          hr.setAttribute("aria-hidden", "true");
+          dotPopover.append(hr);
+          continue;
         }
+        const btn = U.button(item.label, event => {
+          closePopover(false);
+          item.action?.(event, dotTrigger);
+        });
+        btn.className = "private-popover-item";
+        if (item.important) btn.classList.add("private-important");
+        btn.setAttribute("role", "menuitem");
+        btn.replaceChildren(U.element("span", item.label));
+        if (item.detail) btn.append(U.element("small", item.detail));
+        dotPopover.append(btn);
+      }
+      dotOpen = true;
+      dotPopover.hidden = false;
+      dotTrigger.setAttribute("aria-expanded", "true");
+      stopPopover = animate(position => {
+        dotPopover.style.setProperty("--popover-travel", (1 - position) * -6 + "px");
+        dotPopover.style.setProperty("--popover-opacity", Math.max(0, Math.min(1, position)));
+      });
+    }
+
+    function openDrawer(menu) {
+      if (!layer || !drawer) return;
+      closePopover(false);
+      closeSheets(false);
+      clearDrawerStack();
+      drawerStack.push(menu);
+      drawerOpen = true;
+      drawer.hidden = false;
+      drawer.setAttribute("aria-hidden", "false");
+      drawerTrigger.setAttribute("aria-expanded", "true");
+      renderDrawerTop();
+      syncScrim();
+      const sign = hand === "right" ? 1 : -1;
+      stopDrawer = animate(position => {
+        drawer.style.setProperty("--drawer-travel", (1 - position) * sign * 100 + "%");
+        scrim.style.setProperty("--scrim-opacity", Math.max(0, Math.min(1, position)));
+      });
+      drawerNavBtn.focus({preventScroll: true});
+    }
+
+    function pushDrawer(menu) {
+      if (!drawerOpen) return openDrawer(menu);
+      drawerStack.push(menu);
+      renderDrawerTop();
+      drawerBody.scrollTop = 0;
+      drawerNavBtn.focus({preventScroll: true});
+    }
+
+    function openSearch() {
+      if (!layer || !searchBar) return;
+      closeDrawer(false);
+      closePopover(false);
+      closeSheets(false);
+      searchOpen = true;
+      searchBar.hidden = false;
+      searchTrigger.setAttribute("aria-expanded", "true");
+      searchInput.focus({preventScroll: true});
+    }
+
+    function setMain(content, cleanup) {
+      if (!mainCanvas) return;
+      mainCleanup?.();
+      mainCleanup = cleanup;
+      wipeInputs(mainCanvas);
+      mainCanvas.replaceChildren(content);
+    }
+
+    function pushSheet(title, content, {trigger, cleanup, focus = true} = {}) {
+      if (!layer || !sheet) return;
+      closeDrawer(false);
+      closePopover(false);
+      const opening = sheetStack.length === 0;
+      sheetStack.push({title, content, trigger, cleanup, focus});
+      sheet.hidden = false;
+      sheet.setAttribute("aria-label", title);
+      renderSheetTop();
+      syncScrim();
+      if (opening) {
+        stopSheet = animate(position => {
+          sheet.style.setProperty("--sheet-travel", (1 - position) * 100 + "%");
+          scrim.style.setProperty("--scrim-opacity", Math.max(0, Math.min(1, position)));
+        });
       }
     }
 
-    function open(name, title, content, options) {
-      if (!layer || !buttons.has(name)) return;
-      closeMenu();
-      owner = name;
-      buttons.get(name).setAttribute("aria-expanded", "true");
-      push(title, content, options);
+    function openSheet(title, content, options) {
+      closeSheetFrom(0);
+      pushSheet(title, content, options);
     }
 
-    return {show, open, push, remove, back};
+    // Legacy compatibility shim for open/push calls
+    function open(name, title, content, options) {
+      if (name === "Files" && !options?.sheet) setMain(content, options?.cleanup);
+      else openSheet(title, content, options);
+    }
+
+    return {
+      show, setMain, openDrawer, pushDrawer, closeDrawer, closePopover,
+      openSearch, closeSearch, openSheet, pushSheet, closeSheets,
+      open, push: pushSheet, remove, back, toast
+    };
   }
 
   return {create, row, placement};

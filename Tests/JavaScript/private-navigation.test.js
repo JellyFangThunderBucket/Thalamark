@@ -15,45 +15,78 @@ test("narrow viewports show the current panel and keep it inside the viewport", 
   assert.deepEqual(placement(240, 84, [238]), {compact: false, width: 238, left: 2});
 });
 
-test("the private glass and panel state are installed together and cleared synchronously", () => {
+test("the private console state is installed together, respects handedness, and clears synchronously", async () => {
   function node() {
     const flags = new Set();
-    return {children: [], dataset: {}, style: {setProperty() {}},
+    return {
+      children: [], dataset: {}, style: {setProperty() {}},
       classList: {add: flag => flags.add(flag), remove: flag => flags.delete(flag)},
       append(...entries) { for (const entry of entries) { this.children.push(entry); entry.parent = this; } },
       setAttribute() {},
+      addEventListener() {},
+      removeEventListener() {},
       querySelector() { return null; },
       querySelectorAll() { return []; },
       focus() {},
       matches() { return false; },
       getBoundingClientRect() { return {width: 400, left: 0}; },
-      replaceChildren() { this.children = []; },
-      remove() { this.parent.children = this.parent.children.filter(child => child !== this); }
+      replaceChildren(...entries) {
+        this.children = [];
+        for (const entry of entries) { this.children.push(entry); entry.parent = this; }
+      },
+      remove() {
+        if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this);
+      }
     };
   }
-  const document = {documentElement: node(), visibilityState: "hidden", addEventListener() {}};
+  let onHandChange;
+  const document = {
+    documentElement: node(),
+    visibilityState: "hidden",
+    addEventListener() {},
+    createElementNS: () => node()
+  };
   const root = node();
   const context = vm.createContext({
-    document, AbortController,
+    document, AbortController, setTimeout, clearTimeout,
     Activity: {icon: node, spring: () => () => {}},
-    ThalamarkUI: {element: node, button: node},
+    ThalamarkUI: {element: node, button: node, input: node},
+    AnnotationData: {handKey: "launcher-hand:v1"},
+    browser: {
+      storage: {
+        local: {get: async () => ({["launcher-hand:v1"]: "right"})},
+        onChanged: {
+          addListener(fn) { onHandChange = fn; },
+          removeListener() { onHandChange = undefined; }
+        }
+      }
+    },
     ResizeObserver: class { observe() {} disconnect() {} }
   });
   const source = readFileSync(require.resolve("../../ThalamarkExtension/Resources/private-navigation.js"), "utf8");
   vm.runInContext(source, context);
   const navigation = context.PrivateNavigation.create(root);
-  const commands = [{name: "Files", icon: "folder", menu: true}];
   assert.equal(document.documentElement.dataset.appearance, undefined);
-  navigation.show(commands);
+  navigation.show({title: "Archive"});
   assert.equal(root.children.length, 0);
 
   document.visibilityState = "visible";
-  navigation.show(commands);
+  navigation.show({title: "Archive", onSearchChange() {}, dotItems: []});
   assert.equal(document.documentElement.dataset.appearance, "archive");
-  let cleaned = false;
-  navigation.open("Files", "Files", node(), {cleanup: () => { cleaned = true; }});
+  await Promise.resolve();
+  assert.equal(root.children[0].dataset.hand, "right");
+
+  let mainCleaned = false;
+  let drawerCleaned = false;
+  let sheetCleaned = false;
+  navigation.setMain(node(), () => { mainCleaned = true; });
+  navigation.openDrawer({title: "Archive", sections: [], cleanup: () => { drawerCleaned = true; }});
+  navigation.open("Settings", "Settings", node(), {cleanup: () => { sheetCleaned = true; }});
   navigation.remove();
-  assert.equal(cleaned, true);
+  assert.equal(mainCleaned, true);
+  assert.equal(drawerCleaned, true);
+  assert.equal(sheetCleaned, true);
   assert.equal(root.children.length, 0);
   assert.equal(document.documentElement.dataset.appearance, undefined);
+  assert.equal(onHandChange, undefined);
 });
