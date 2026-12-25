@@ -80,8 +80,18 @@ test("the private console state is installed together, respects handedness, and 
   let drawerCleaned = false;
   let sheetCleaned = false;
   navigation.setMain(node(), () => { mainCleaned = true; });
+  const [toolbar, canvas, scrim] = root.children[0].children;
   navigation.openDrawer({title: "Archive", sections: [], cleanup: () => { drawerCleaned = true; }});
+  assert.equal(toolbar.inert, true);
+  assert.equal(canvas.inert, true);
+  assert.equal(scrim.hidden, false);
+  navigation.closeDrawer();
+  assert.equal(toolbar.inert, false);
+  assert.equal(canvas.inert, false);
+  assert.equal(scrim.hidden, true);
   navigation.open("Settings", "Settings", node(), {cleanup: () => { sheetCleaned = true; }});
+  assert.equal(toolbar.inert, true);
+  assert.equal(canvas.inert, true);
   navigation.remove();
   assert.equal(mainCleaned, true);
   assert.equal(drawerCleaned, true);
