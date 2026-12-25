@@ -1,31 +1,103 @@
+/* Manifest-injected counterparts to the palette in annotations.js. */
 ::highlight(thalamark-annotations) {
   background-color: #9DD9D2;
   color: #392F5A;
 }
-::highlight(thalamark-annotations-gold) {
-  background-color: #F4D06F;
+::highlight(thalamark-annotations-sky) {
+  background-color: #87C8F5;
+  color: #392F5A;
+}
+::highlight(thalamark-annotations-iris) {
+  background-color: #A2A4F7;
+  color: #392F5A;
+}
+::highlight(thalamark-annotations-lilac) {
+  background-color: #D2ACEF;
+  color: #392F5A;
+}
+::highlight(thalamark-annotations-rose) {
+  background-color: #F5A6CA;
+  color: #392F5A;
+}
+::highlight(thalamark-annotations-coral) {
+  background-color: #FA9690;
   color: #392F5A;
 }
 ::highlight(thalamark-annotations-orange) {
   background-color: #FF8811;
   color: #392F5A;
 }
+::highlight(thalamark-annotations-gold) {
+  background-color: #F4D06F;
+  color: #392F5A;
+}
+::highlight(thalamark-annotations-lime) {
+  background-color: #C6DE7A;
+  color: #392F5A;
+}
+::highlight(thalamark-annotations-green) {
+  background-color: #83CC91;
+  color: #392F5A;
+}
 
 ::highlight(thalamark-annotations-underline-aqua) {
   text-decoration: underline solid #9DD9D2 2px;
 }
-::highlight(thalamark-annotations-underline-gold) {
-  text-decoration: underline solid #F4D06F 2px;
+::highlight(thalamark-annotations-underline-sky) {
+  text-decoration: underline solid #87C8F5 2px;
+}
+::highlight(thalamark-annotations-underline-iris) {
+  text-decoration: underline solid #A2A4F7 2px;
+}
+::highlight(thalamark-annotations-underline-lilac) {
+  text-decoration: underline solid #D2ACEF 2px;
+}
+::highlight(thalamark-annotations-underline-rose) {
+  text-decoration: underline solid #F5A6CA 2px;
+}
+::highlight(thalamark-annotations-underline-coral) {
+  text-decoration: underline solid #FA9690 2px;
 }
 ::highlight(thalamark-annotations-underline-orange) {
   text-decoration: underline solid #FF8811 2px;
 }
+::highlight(thalamark-annotations-underline-gold) {
+  text-decoration: underline solid #F4D06F 2px;
+}
+::highlight(thalamark-annotations-underline-lime) {
+  text-decoration: underline solid #C6DE7A 2px;
+}
+::highlight(thalamark-annotations-underline-green) {
+  text-decoration: underline solid #83CC91 2px;
+}
+
 ::highlight(thalamark-annotations-note-aqua) {
   text-decoration: underline dotted #9DD9D2 2px;
+}
+::highlight(thalamark-annotations-note-sky) {
+  text-decoration: underline dotted #87C8F5 2px;
+}
+::highlight(thalamark-annotations-note-iris) {
+  text-decoration: underline dotted #A2A4F7 2px;
+}
+::highlight(thalamark-annotations-note-lilac) {
+  text-decoration: underline dotted #D2ACEF 2px;
+}
+::highlight(thalamark-annotations-note-rose) {
+  text-decoration: underline dotted #F5A6CA 2px;
+}
+::highlight(thalamark-annotations-note-coral) {
+  text-decoration: underline dotted #FA9690 2px;
+}
+::highlight(thalamark-annotations-note-orange) {
+  text-decoration: underline dotted #FF8811 2px;
 }
 ::highlight(thalamark-annotations-note-gold) {
   text-decoration: underline dotted #F4D06F 2px;
 }
-::highlight(thalamark-annotations-note-orange) {
-  text-decoration: underline dotted #FF8811 2px;
+::highlight(thalamark-annotations-note-lime) {
+  text-decoration: underline dotted #C6DE7A 2px;
+}
+::highlight(thalamark-annotations-note-green) {
+  text-decoration: underline dotted #83CC91 2px;
 }

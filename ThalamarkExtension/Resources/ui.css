@@ -81,9 +81,6 @@ button.important, .warning { background: var(--solstice-important); }
 a { color: inherit; }
 summary { display: list-item; align-content: center; }
 blockquote { white-space: pre-wrap; padding-left: .4rem; border-left: 2px solid var(--rule); }
-[data-mark="aqua"] { --annotation-mark: var(--solstice-active); }
-[data-mark="gold"] { --annotation-mark: var(--solstice-primary); }
-[data-mark="orange"] { --annotation-mark: var(--solstice-important); }
 blockquote[data-mark] { border-color: var(--annotation-mark); }
 blockquote[data-style="highlight"] {
   background: color-mix(in srgb, var(--annotation-mark) 28%, var(--solstice-paper));
@@ -185,11 +182,12 @@ blockquote[data-style="note"] { text-decoration-style: dotted; }
   gap: .45rem;
   margin-block: .35rem .5rem;
 }
-.annotation-colors > legend { padding: 0; }
+.annotation-colors > legend { padding: 0; margin-block-end: 3px; }
 .swatches {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 44px), 1fr));
   gap: 3px;
+  max-inline-size: 260px;
   margin-block: 2px;
 }
 .swatch {
@@ -216,13 +214,16 @@ blockquote[data-style="note"] { text-decoration-style: dotted; }
   cursor: pointer;
 }
 .swatch:has(:checked) { color: var(--solstice-structure); font-weight: 650; }
+.swatch:has(:checked):not(.swatch-unchanged) {
+  background: color-mix(in srgb, var(--solstice-structure) 7%, var(--solstice-paper));
+}
 .swatch:has(:focus-visible) { outline: 2px solid var(--solstice-structure); outline-offset: -1px; }
 .swatch-dot {
   display: grid;
   place-items: center;
   box-sizing: border-box;
-  inline-size: 21px;
-  block-size: 21px;
+  inline-size: 23px;
+  block-size: 23px;
   border-radius: 50%;
   border: 1px solid var(--rule);
   background: var(--annotation-mark);

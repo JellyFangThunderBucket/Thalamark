@@ -27,7 +27,7 @@ No accounts. No cloud sync. No telemetry.
 ## What it does
 
 **Annotations**
-- Highlights, underlines, and dotted notes in three Solstice colors (aqua, gold, orange)
+- Highlights, underlines, and dotted notes in 10 colors. Tap a swatch to set the color when creating, editing, or bulk-updating annotations.
 - Markdown notes, tags, search, bulk actions, and JSON / plain text export
 - Floating launcher (left- or right-handed) with a resizable drawer and automatic drafts
 - Conservative quote reattachment, plus local bookmarks, Share, Reading Mode, and Page Info
@@ -35,7 +35,7 @@ No accounts. No cloud sync. No telemetry.
 **Encrypted Archive**
 - Hidden behind an exact Search name (default: `Private Archive`)
 - Opens in its own Thalamark tab after unlocking with your passphrase
-- Nested folders, list and thumbnail views, image zoom/pan, and plain text previews
+- Solstice drawers that follow your launcher handedness, with nested folders, list and thumbnail views, image zoom/pan, and plain text previews
 - AES-256-GCM encryption via Web Crypto & IndexedDB (PBKDF2-SHA-256, 600k iterations, per-file keys for new imports)
 - Auto-locks on tab hide, close, or inactivity (15, 30, or 60 seconds)
 

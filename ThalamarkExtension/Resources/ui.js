@@ -38,6 +38,16 @@ globalThis.ThalamarkUI = (() => {
     return node;
   }
 
+  function paintMark(node, mark) {
+    if (mark) {
+      node.dataset.mark = mark;
+      node.style.setProperty("--annotation-mark", A.markColors[mark]);
+    } else {
+      delete node.dataset.mark;
+      node.style.removeProperty("--annotation-mark");
+    }
+  }
+
   function observePassages() {
     return new ResizeObserver(entries => {
       const visibility = entries.map(({target, contentRect}) => {
@@ -350,7 +360,7 @@ globalThis.ThalamarkUI = (() => {
         item.dataset.annotation = record.id;
         item.tabIndex = -1;
         const {wrapper, quote} = passagePreview(passages, record.id, record.anchor.exact, expanded.has(record.id));
-        quote.dataset.mark = record.mark ?? "aqua";
+        paintMark(quote, record.mark ?? "aqua");
         quote.dataset.style = record.style ?? "highlight";
         const details = [A.styles[quote.dataset.style] + " · " + A.marks[quote.dataset.mark], ...(record.tags ?? [])];
         const title = element("strong", record.title || record.url);
@@ -637,5 +647,5 @@ globalThis.ThalamarkUI = (() => {
     };
   }
 
-  return {element, button, status, label, input, observePassages, passagePreview, run, client, mount};
+  return {element, button, status, label, input, paintMark, observePassages, passagePreview, run, client, mount};
 })();

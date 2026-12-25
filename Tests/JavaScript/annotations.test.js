@@ -90,6 +90,31 @@ test("search checks URL, title, quote and note as literal strings", () => {
   assert.match(A.exportText([record]), /Tags: .*Reading/);
 });
 
+test("all ten colors keep their IDs through storage, export, and the injected highlight styles", () => {
+  const stylesheet = readFileSync(path.join(__dirname, base, "highlight.css"), "utf8");
+  const paints = new Map(Array.from(stylesheet.matchAll(/::highlight\(([^)]+)\)\s*\{([^}]+)\}/g),
+    ([, name, rule]) => [name, rule]));
+  assert.equal(Object.keys(A.marks).length, 10);
+  assert.equal(new Set(Object.values(A.markColors)).size, 10);
+  assert.equal(paints.size, 30);
+  for (const [id, hex] of Object.entries({aqua: "#9DD9D2", gold: "#F4D06F", orange: "#FF8811"})) {
+    assert.equal(A.markColors[id], hex);
+  }
+
+  const url = "https://example.com/article";
+  for (const [mark, name] of Object.entries(A.marks)) {
+    const record = {id: randomUUID(), version: 1, url, title: "Article", anchor: anchor("Text", "Text"),
+      note: "", createdAt: "", updatedAt: "", mark};
+    assert.deepEqual(A.changes({mark}), {mark});
+    assert.deepEqual(A.decodeBucket({version: 1, records: [record]}, url), [record]);
+    assert.ok(A.exportText([record]).includes("Mark: " + name));
+    const color = A.markColors[mark];
+    assert.ok(paints.get(A.highlightName("highlight", mark)).includes(`background-color: ${color}`));
+    assert.ok(paints.get(A.highlightName("underline", mark)).includes(`underline solid ${color}`));
+    assert.ok(paints.get(A.highlightName("note", mark)).includes(`underline dotted ${color}`));
+  }
+});
+
 test("Markdown renders only safe elements and treats active HTML and non-HTTP links as text", () => {
   const make = (tag = "fragment") => ({tag, children: [],
     append(...children) { this.children.push(...children); }});

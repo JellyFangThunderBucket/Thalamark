@@ -272,13 +272,13 @@ globalThis.ArchiveUI = (() => {
               renderCanvas();
             },
             dotItems: () => [
-              {label: "New folder", action: (_, trigger) => editFolder(null, trigger)},
-              {label: "Discovery name", action: (_, trigger) => showDiscoveryName(trigger)},
-              {label: "Inactivity lock", detail: vault.lockAfter / 1000 + "s", action: (_, trigger) => showInactivityLock(trigger)},
-              {label: "Privacy and security", action: (_, trigger) => showPrivacySecurity(trigger)},
+              {label: "New folder", icon: "new-folder", action: (_, trigger) => editFolder(null, trigger)},
+              {label: "Discovery name", icon: "search", action: (_, trigger) => showDiscoveryName(trigger)},
+              {label: "Inactivity lock", icon: "clock", detail: vault.lockAfter / 1000 + "s", action: (_, trigger) => showInactivityLock(trigger)},
+              {label: "Privacy and security", icon: "info", action: (_, trigger) => showPrivacySecurity(trigger)},
               {divider: true},
-              {label: "Lock Archive", important: true, action: () => lock()},
-              {label: "Close", action: () => lock("Archive closed.")}
+              {label: "Lock Archive", icon: "lock", important: true, action: () => lock()},
+              {label: "Close", icon: "close", action: () => lock("Archive closed.")}
             ]
           });
           renderCanvas();
@@ -298,10 +298,10 @@ globalThis.ArchiveUI = (() => {
     function rootDrawerMenu() {
       const folder = vault.folders.find(entry => entry.id === folderID);
       const rows = [
-        {label: "Files", submenu: true, action: () => navigation.pushDrawer(filesDrawerMenu(folder))},
-        {label: "Folders", submenu: true, action: () => navigation.pushDrawer(foldersDrawerMenu())},
-        {label: "Import", submenu: true, action: () => navigation.pushDrawer(importDrawerMenu())},
-        {label: "Search", action: () => {
+        {label: "Files", icon: "file", submenu: true, action: () => navigation.pushDrawer(filesDrawerMenu(folder))},
+        {label: "Folders", icon: "folder", submenu: true, action: () => navigation.pushDrawer(foldersDrawerMenu())},
+        {label: "Import", icon: "import", submenu: true, action: () => navigation.pushDrawer(importDrawerMenu())},
+        {label: "Search", icon: "search", action: () => {
           navigation.closeDrawer(false);
           navigation.openSearch();
         }}
@@ -314,10 +314,10 @@ globalThis.ArchiveUI = (() => {
             divider: true,
             label: "Views",
             rows: [
-              {label: "All files", active: activeFilter === "all" && !searchQuery.trim(), action: () => selectFilter("all")},
-              {label: "Recent imports", active: activeFilter === "recent", action: () => selectFilter("recent")},
-              {label: "Images", active: activeFilter === "images", action: () => selectFilter("images")},
-              {label: "Text files", active: activeFilter === "text", action: () => selectFilter("text")}
+              {label: "All files", icon: "list", active: activeFilter === "all" && !searchQuery.trim(), action: () => selectFilter("all")},
+              {label: "Recent imports", icon: "clock", active: activeFilter === "recent", action: () => selectFilter("recent")},
+              {label: "Images", icon: "photo", active: activeFilter === "images", action: () => selectFilter("images")},
+              {label: "Text files", icon: "annotations", active: activeFilter === "text", action: () => selectFilter("text")}
             ]
           }
         ]
@@ -326,22 +326,22 @@ globalThis.ArchiveUI = (() => {
 
     function filesDrawerMenu(folder) {
       const rows = [
-        {label: "List view", active: !thumbnailView, action: () => setView(false)},
-        {label: "Thumbnail view", active: thumbnailView, action: () => setView(true)},
-        {label: "Top level", action: () => openFolder(null)}
+        {label: "List view", icon: "list", active: !thumbnailView, action: () => setView(false)},
+        {label: "Thumbnail view", icon: "grid", active: thumbnailView, action: () => setView(true)},
+        {label: "Top level", icon: "folder", action: () => openFolder(null)}
       ];
       const actions = [
-        {label: "New folder", action: () => {
+        {label: "New folder", icon: "new-folder", action: () => {
           navigation.closeDrawer(false);
           editFolder(null);
         }},
-        {label: "Search Archive", action: () => {
+        {label: "Search Archive", icon: "search", action: () => {
           navigation.closeDrawer(false);
           navigation.openSearch();
         }}
       ];
       if (folder) {
-        actions.splice(1, 0, {label: "Folder settings", submenu: true, action: () => {
+        actions.splice(1, 0, {label: "Folder settings", icon: "settings", submenu: true, action: () => {
           navigation.closeDrawer(false);
           folderSettings(folder);
         }});
@@ -360,13 +360,14 @@ globalThis.ArchiveUI = (() => {
       const folderMap = new Map(folders.map(entry => [entry.id, entry]));
       const items = vault.items;
       const rows = [
-        {label: "Files (top level)", sub: items.filter(f => !f.folderID).length + " files",
+        {label: "Files (top level)", icon: "folder", sub: items.filter(f => !f.folderID).length + " files",
           active: folderID === null && activeFilter === "all", action: () => openFolder(null)}
       ];
       for (const folder of folders) {
         const path = T.folderPath(folder.parentID, folderMap);
         rows.push({
           label: folder.name,
+          icon: "folder",
           sub: path || "Top level",
           active: folderID === folder.id && activeFilter === "all",
           action: () => openFolder(folder.id)
@@ -376,7 +377,7 @@ globalThis.ArchiveUI = (() => {
         title: "Folders",
         sections: [
           {label: "Locations", rows},
-          {divider: true, rows: [{label: "New folder", action: () => {
+          {divider: true, rows: [{label: "New folder", icon: "new-folder", action: () => {
             navigation.closeDrawer(false);
             editFolder(null);
           }}]}
@@ -392,15 +393,15 @@ globalThis.ArchiveUI = (() => {
           {
             label: destination ? "Import into " + destination.name : "Import source",
             rows: [
-              {label: "Import from Files", sub: "Up to 25 MiB per file", action: () => { navigation.closeDrawer(false); choose("file"); }},
-              {label: "Import from Photos", sub: "Images & videos (25 MiB max)", action: () => { navigation.closeDrawer(false); choose("photo"); }}
+              {label: "Import from Files", icon: "file", sub: "Up to 25 MiB per file", action: () => { navigation.closeDrawer(false); choose("file"); }},
+              {label: "Import from Photos", icon: "photo", sub: "Images & videos (25 MiB max)", action: () => { navigation.closeDrawer(false); choose("photo"); }}
             ]
           },
           {
             divider: true,
             label: "Migration",
             rows: [
-              {label: "Import native transfer", sub: "v0.2 encrypted export", action: () => { navigation.closeDrawer(false); choose("transfer"); }}
+              {label: "Import native transfer", icon: "import", sub: "v0.2 encrypted export", action: () => { navigation.closeDrawer(false); choose("transfer"); }}
             ]
           }
         ]
@@ -558,10 +559,7 @@ globalThis.ArchiveUI = (() => {
       strip.className = "archive-session-strip";
       const sessionLabel = U.element("span");
       sessionLabel.className = "archive-session-label";
-      const dot = U.element("span");
-      dot.className = "archive-session-dot";
-      dot.setAttribute("aria-hidden", "true");
-      sessionLabel.append(dot, U.element("span", "Session unlocked"));
+      sessionLabel.append(Activity.icon("unlock"), U.element("span", "Session unlocked"));
       const lockInfo = U.element("span", "Auto-lock · " + (vault.lockAfter / 1000) + "s");
       lockInfo.className = "archive-session-timer";
       strip.append(sessionLabel, lockInfo);

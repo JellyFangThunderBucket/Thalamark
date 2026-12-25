@@ -39,7 +39,7 @@ globalThis.AnnotationComposer = (() => {
       if (id) {
         const dot = U.element("span");
         dot.className = "swatch-dot";
-        dot.dataset.mark = id;
+        U.paintMark(dot, id);
         dot.setAttribute("aria-hidden", "true");
         option.append(dot);
       }
@@ -93,11 +93,10 @@ globalThis.AnnotationComposer = (() => {
     function paintQuote() {
       const preview = selection?.anchor.exact ?? "Select text on this webpage.";
       if (text.textContent !== preview) text.textContent = preview;
+      U.paintMark(quote, selection ? mark.value : undefined);
       if (selection) {
-        quote.dataset.mark = mark.value;
         quote.dataset.style = style.value;
       } else {
-        delete quote.dataset.mark;
         delete quote.dataset.style;
       }
       save.disabled = !selection;

@@ -11,40 +11,36 @@ globalThis.PrivateNavigation = (() => {
     return {compact, width, left: Math.max(0, Math.min(anchor, available - width))};
   }
 
-  function svg(paths, {viewBox = "0 0 24 24", fill = "none", strokeWidth = "1.8", cls = ""} = {}) {
+  function svg(paths, cls) {
     const node = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    node.setAttribute("viewBox", viewBox);
+    node.setAttribute("viewBox", "0 0 24 24");
     node.setAttribute("aria-hidden", "true");
-    node.setAttribute("fill", fill);
-    if (fill === "none") {
-      node.setAttribute("stroke", "currentColor");
-      node.setAttribute("stroke-width", strokeWidth);
-      node.setAttribute("stroke-linecap", "round");
-      node.setAttribute("stroke-linejoin", "round");
-    }
-    if (cls) node.setAttribute("class", cls);
-    for (const spec of paths) {
-      const el = document.createElementNS(node.namespaceURI, spec.tag ?? "path");
-      for (const [k, v] of Object.entries(spec.attrs ?? {d: spec})) el.setAttribute(k, v);
+    node.setAttribute("fill", "none");
+    node.setAttribute("stroke", "currentColor");
+    node.setAttribute("stroke-width", "1.8");
+    node.setAttribute("stroke-linecap", "round");
+    node.setAttribute("stroke-linejoin", "round");
+    node.setAttribute("class", cls);
+    for (const path of paths) {
+      const el = document.createElementNS(node.namespaceURI, "path");
+      el.setAttribute("d", path);
       node.append(el);
     }
     return node;
   }
 
-  function dotsIcon() {
-    return svg([
-      {tag: "circle", attrs: {cx: "12", cy: "5.5", r: "1.8"}},
-      {tag: "circle", attrs: {cx: "12", cy: "12", r: "1.8"}},
-      {tag: "circle", attrs: {cx: "12", cy: "18.5", r: "1.8"}}
-    ], {fill: "currentColor"});
-  }
-
   function backIcon() {
-    return svg(["M19 12H5", "m11 6-6 6 6 6"], {cls: "private-drawer-back-icon"});
+    return svg(["M19 12H5", "m11 6-6 6 6 6"], "private-drawer-back-icon");
   }
 
   function arrowIcon() {
-    return svg(["M5 12h14", "m13 6 6 6-6 6"], {strokeWidth: "1.7", cls: "private-drawer-arrow"});
+    return svg(["m9 5 7 7-7 7"], "private-drawer-arrow");
+  }
+
+  function drawerIcon(name) {
+    const icon = Activity.icon(name);
+    icon.setAttribute("class", "private-drawer-row-icon");
+    return icon;
   }
 
   function row(label, icon, action, {submenu = false, important = false} = {}) {
@@ -81,6 +77,9 @@ globalThis.PrivateNavigation = (() => {
     const handKey = globalThis.AnnotationData?.handKey ?? "launcher-hand:v1";
     const validHand = value => value === "left" || value === "right";
     let layer;
+    let topbar;
+    let brandGroup;
+    let utilityGroup;
     let mainCanvas;
     let scrim;
     let drawer;
@@ -122,7 +121,19 @@ globalThis.PrivateNavigation = (() => {
 
     function syncScrim() {
       if (!scrim) return;
-      scrim.hidden = !(drawerOpen || sheetStack.length > 0);
+      const covered = drawerOpen || sheetStack.length > 0;
+      scrim.hidden = !covered;
+      topbar.inert = mainCanvas.inert = covered;
+    }
+
+    function animateDrawer(panel) {
+      return animate(position => {
+        const opacity = Math.max(0, Math.min(1, position));
+        const direction = hand === "right" ? 1 : -1;
+        panel.style.setProperty("--drawer-travel", (1 - position) * direction * 16 + "px");
+        panel.style.setProperty("--panel-opacity", opacity);
+        scrim.style.setProperty("--scrim-opacity", opacity);
+      });
     }
 
     function closePopover(restoreFocus = false) {
@@ -182,6 +193,7 @@ globalThis.PrivateNavigation = (() => {
       if (!searchOpen || !searchBar) return;
       searchOpen = false;
       searchBar.hidden = true;
+      brandGroup.inert = utilityGroup.inert = false;
       searchTrigger?.setAttribute("aria-expanded", "false");
       if (searchInput) searchInput.value = "";
       if (notify) onSearchClose?.();
@@ -221,7 +233,7 @@ globalThis.PrivateNavigation = (() => {
             sub.className = "private-drawer-row-sub";
             textWrap.append(sub);
           }
-          button.replaceChildren(textWrap);
+          button.replaceChildren(drawerIcon(item.icon), textWrap);
           if (item.submenu) button.append(arrowIcon());
           drawerBody.append(button);
         }
@@ -309,7 +321,7 @@ globalThis.PrivateNavigation = (() => {
         }
         return;
       }
-      if (dotOpen && ["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) {
+      if (dotOpen && dotPopover.contains(document.activeElement) && ["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) {
         const items = [...dotPopover.querySelectorAll(".private-popover-item:not(:disabled)")];
         if (!items.length) return;
         const index = items.indexOf(document.activeElement);
@@ -341,7 +353,7 @@ globalThis.PrivateNavigation = (() => {
       layer.remove();
       root.classList.remove("has-private-navigation");
       delete document.documentElement.dataset.appearance;
-      layer = mainCanvas = scrim = drawer = drawerTrigger = drawerNavBtn = drawerTitle = drawerBody = undefined;
+      layer = topbar = brandGroup = utilityGroup = mainCanvas = scrim = drawer = drawerTrigger = drawerNavBtn = drawerTitle = drawerBody = undefined;
       dotTrigger = dotPopover = searchTrigger = searchBar = searchInput = undefined;
       sheet = sheetNavBtn = sheetTitle = sheetBody = toastNode = undefined;
       onSearchChange = onSearchClose = undefined;
@@ -371,9 +383,9 @@ globalThis.PrivateNavigation = (() => {
         }, {once: true});
       }
 
-      const topbar = U.element("header");
+      topbar = U.element("header");
       topbar.className = "private-topbar";
-      const brandGroup = U.element("div");
+      brandGroup = U.element("div");
       brandGroup.className = "private-brand-group";
       drawerTrigger = U.button("Open Archive menu", () => {
         if (drawerOpen) closeDrawer(false);
@@ -388,7 +400,7 @@ globalThis.PrivateNavigation = (() => {
       brandTitle.className = "private-brand-title";
       brandGroup.append(drawerTrigger, brandTitle);
 
-      const utilityGroup = U.element("div");
+      utilityGroup = U.element("div");
       utilityGroup.className = "private-utility-group";
       if (options.onSearchChange) {
         onSearchChange = options.onSearchChange;
@@ -405,8 +417,8 @@ globalThis.PrivateNavigation = (() => {
         if (dotOpen) closePopover(false);
         else openPopover(options.dotItems ?? []);
       });
-      dotTrigger.className = "private-dot-trigger";
-      dotTrigger.replaceChildren(dotsIcon());
+      dotTrigger.className = "private-icon-btn private-dot-trigger";
+      dotTrigger.replaceChildren(Activity.icon("settings"));
       dotTrigger.setAttribute("aria-label", "Archive controls");
       dotTrigger.setAttribute("aria-haspopup", "menu");
       dotTrigger.setAttribute("aria-expanded", "false");
@@ -450,24 +462,27 @@ globalThis.PrivateNavigation = (() => {
         else closeDrawer(true);
       });
 
-      drawer = U.element("nav");
+      drawer = U.element("section");
       drawer.id = "private-archive-drawer";
       drawer.className = "private-drawer";
       drawer.hidden = true;
       drawer.setAttribute("aria-hidden", "true");
-      drawer.setAttribute("aria-label", "Archive navigation");
+      drawer.setAttribute("role", "dialog");
+      drawer.setAttribute("aria-modal", "true");
+      drawer.setAttribute("aria-labelledby", "private-archive-drawer-title");
       const drawerHeader = U.element("div");
       drawerHeader.className = "private-drawer-header";
       drawerNavBtn = U.button("Close menu", () => back());
       drawerNavBtn.className = "private-icon-btn";
       const drawerMark = U.element("div");
       drawerMark.className = "private-drawer-mark";
-      drawerTitle = U.element("span", "Archive");
-      drawerTitle.className = "private-brand-title";
+      drawerTitle = U.element("h2", "Archive");
+      drawerTitle.id = "private-archive-drawer-title";
       drawerMark.append(Activity.icon("thalamark"), drawerTitle);
       drawerHeader.append(drawerNavBtn, drawerMark);
-      drawerBody = U.element("div");
+      drawerBody = U.element("nav");
       drawerBody.className = "private-drawer-body";
+      drawerBody.setAttribute("aria-label", "Archive navigation");
       drawer.append(drawerHeader, drawerBody);
 
       dotPopover = U.element("div");
@@ -482,18 +497,17 @@ globalThis.PrivateNavigation = (() => {
       sheet.hidden = true;
       sheet.setAttribute("role", "dialog");
       sheet.setAttribute("aria-modal", "true");
-      const handle = U.element("div");
-      handle.className = "private-sheet-handle";
-      handle.setAttribute("aria-hidden", "true");
+      sheet.setAttribute("aria-labelledby", "private-archive-panel-title");
       const sheetHeader = U.element("header");
       sheetHeader.className = "private-sheet-header";
       sheetNavBtn = U.button("Close", () => back());
       sheetNavBtn.className = "private-icon-btn";
       sheetTitle = U.element("h2", "");
+      sheetTitle.id = "private-archive-panel-title";
       sheetHeader.append(sheetNavBtn, sheetTitle);
       sheetBody = U.element("div");
       sheetBody.className = "private-sheet-body";
-      sheet.append(handle, sheetHeader, sheetBody);
+      sheet.append(sheetHeader, sheetBody);
 
       toastNode = U.element("p");
       toastNode.className = "private-toast";
@@ -536,13 +550,14 @@ globalThis.PrivateNavigation = (() => {
         btn.className = "private-popover-item";
         if (item.important) btn.classList.add("private-important");
         btn.setAttribute("role", "menuitem");
-        btn.replaceChildren(U.element("span", item.label));
+        btn.replaceChildren(drawerIcon(item.icon), U.element("span", item.label));
         if (item.detail) btn.append(U.element("small", item.detail));
         dotPopover.append(btn);
       }
       dotOpen = true;
       dotPopover.hidden = false;
       dotTrigger.setAttribute("aria-expanded", "true");
+      dotPopover.querySelector("button:not(:disabled)")?.focus({preventScroll: true});
       stopPopover = animate(position => {
         dotPopover.style.setProperty("--popover-travel", (1 - position) * -6 + "px");
         dotPopover.style.setProperty("--popover-opacity", Math.max(0, Math.min(1, position)));
@@ -561,11 +576,7 @@ globalThis.PrivateNavigation = (() => {
       drawerTrigger.setAttribute("aria-expanded", "true");
       renderDrawerTop();
       syncScrim();
-      const sign = hand === "right" ? 1 : -1;
-      stopDrawer = animate(position => {
-        drawer.style.setProperty("--drawer-travel", (1 - position) * sign * 100 + "%");
-        scrim.style.setProperty("--scrim-opacity", Math.max(0, Math.min(1, position)));
-      });
+      stopDrawer = animateDrawer(drawer);
       drawerNavBtn.focus({preventScroll: true});
     }
 
@@ -586,6 +597,7 @@ globalThis.PrivateNavigation = (() => {
       searchBar.hidden = false;
       searchTrigger.setAttribute("aria-expanded", "true");
       searchInput.focus({preventScroll: true});
+      brandGroup.inert = utilityGroup.inert = true;
     }
 
     function setMain(content, cleanup) {
@@ -603,15 +615,9 @@ globalThis.PrivateNavigation = (() => {
       const opening = sheetStack.length === 0;
       sheetStack.push({title, content, trigger, cleanup, focus});
       sheet.hidden = false;
-      sheet.setAttribute("aria-label", title);
-      renderSheetTop();
       syncScrim();
-      if (opening) {
-        stopSheet = animate(position => {
-          sheet.style.setProperty("--sheet-travel", (1 - position) * 100 + "%");
-          scrim.style.setProperty("--scrim-opacity", Math.max(0, Math.min(1, position)));
-        });
-      }
+      renderSheetTop();
+      if (opening) stopSheet = animateDrawer(sheet);
     }
 
     function openSheet(title, content, options) {
