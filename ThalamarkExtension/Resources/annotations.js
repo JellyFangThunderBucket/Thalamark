@@ -7,7 +7,11 @@ globalThis.AnnotationData = (() => {
   const quoteLimit = 12000;
   const noteLimit = 12000;
   const contextLength = 48;
-  const marks = Object.freeze({aqua: "Aqua", gold: "Gold", orange: "Orange"});
+  const markColors = Object.freeze({
+    aqua: "#9DD9D2", sky: "#87C8F5", iris: "#A2A4F7", lilac: "#D2ACEF", rose: "#F5A6CA",
+    coral: "#FA9690", orange: "#FF8811", gold: "#F4D06F", lime: "#C6DE7A", green: "#83CC91"
+  });
+  const marks = Object.freeze(Object.fromEntries(Object.keys(markColors).map(id => [id, id[0].toUpperCase() + id.slice(1)])));
   const styles = Object.freeze({note: "Note", highlight: "Highlight", underline: "Underline"});
   const composerStyles = Object.freeze({annotations: "note", highlight: "highlight", underline: "underline"});
   const handKey = "launcher-hand:v1";
@@ -49,6 +53,11 @@ globalThis.AnnotationData = (() => {
 
   function validNote(value) { return typeof value === "string" && value.length <= noteLimit; }
   function validMark(value) { return typeof value === "string" && Object.hasOwn(marks, value); }
+  function highlightName(style, mark) {
+    const prefix = "thalamark-annotations";
+    if (style === "highlight") return mark === "aqua" ? prefix : prefix + "-" + mark;
+    return prefix + "-" + style + "-" + mark;
+  }
   function validStyle(value) { return typeof value === "string" && Object.hasOwn(styles, value); }
   function validHand(value) { return value === "left" || value === "right"; }
   function draftKey(target, edit = false) { return draftPrefix + (edit ? "edit/" : "page/") + target; }
@@ -129,7 +138,7 @@ globalThis.AnnotationData = (() => {
     ].filter(Boolean).join("\n\n")).join("\n\n———\n\n");
   }
 
-  return {version, pagePrefix, sitePrefix, quoteLimit, noteLimit, contextLength, marks, styles, composerStyles,
+  return {version, pagePrefix, sitePrefix, quoteLimit, noteLimit, contextLength, marks, markColors, highlightName, styles, composerStyles,
     handKey, draftKey, validHand, validCapture, tagLimit, tagLength, bulkLimit,
     pageURL, origin, validID, validAnchor, validNote, normalizeTags, changes, decodeBucket, anchors, searchText,
     terms, matches, exportText};

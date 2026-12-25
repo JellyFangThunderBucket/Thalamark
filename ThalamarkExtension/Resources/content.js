@@ -3,12 +3,7 @@
 (() => {
   if (window !== window.top || !document.body) return;
   const A = AnnotationData;
-  const highlightName = "thalamark-annotations";
-  const markPaint = {aqua: Solstice.tokens.active, gold: Solstice.tokens.primary, orange: Solstice.tokens.important};
-  const highlightFor = (style, mark) => {
-    if (style === "highlight") return mark === "aqua" ? highlightName : highlightName + "-" + mark;
-    return highlightName + "-" + style + "-" + mark;
-  };
+  const highlightNames = Object.keys(A.styles).flatMap(style => Object.keys(A.marks).map(mark => A.highlightName(style, mark)));
   const supportsHighlight = typeof Highlight === "function" && !!globalThis.CSS?.highlights;
   let url = A.pageURL(location.href);
   let revision = 0;
@@ -214,10 +209,10 @@
         const mark = document.createElement("span");
         Object.assign(mark.style, {position: "fixed", pointerEvents: "none", left: rect.left + "px", width: rect.width + "px"});
         if (style === "highlight") {
-          Object.assign(mark.style, {background: markPaint[color], opacity: "0.58", top: rect.top + "px", height: rect.height + "px"});
+          Object.assign(mark.style, {background: A.markColors[color], opacity: "0.58", top: rect.top + "px", height: rect.height + "px"});
         } else {
           Object.assign(mark.style, {top: (rect.bottom - 2) + "px",
-            borderTop: "2px " + (style === "note" ? "dotted " : "solid ") + markPaint[color]});
+            borderTop: "2px " + (style === "note" ? "dotted " : "solid ") + A.markColors[color]});
         }
         overlays.append(mark);
       }
@@ -228,7 +223,7 @@
     resolved = {};
     fallbackRanges = [];
     if (supportsHighlight) {
-      for (const style of Object.keys(A.styles)) for (const mark of Object.keys(markPaint)) CSS.highlights.delete(highlightFor(style, mark));
+      for (const name of highlightNames) CSS.highlights.delete(name);
     }
     if (!enabled || !records.length || !document.body) {
       drawFallback();
@@ -241,7 +236,7 @@
       const position = locate(anchor);
       const matched = position ? Anchors.ranges(index, position) : [];
       resolved[id] = matched.length > 0;
-      const name = highlightFor(style, mark);
+      const name = A.highlightName(style, mark);
       if (!byAppearance.has(name)) byAppearance.set(name, {mark, style, ranges: []});
       byAppearance.get(name).ranges.push(...matched);
     }
