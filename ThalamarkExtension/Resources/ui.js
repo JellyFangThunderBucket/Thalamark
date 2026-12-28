@@ -561,6 +561,7 @@ globalThis.ThalamarkUI = (() => {
       controls.prepend(label("Show", scope));
       controls.append(
         exportBox("Export JSON", records => JSON.stringify({schemaVersion: A.version, annotations: records}, null, 2), "JSON"),
+        exportBox("Export Markdown", A.exportMarkdown, "Markdown"),
         exportBox("Export plain text", A.exportText, "plain text"));
     } else if (panel === "search") {
       query = input("search", 1024);

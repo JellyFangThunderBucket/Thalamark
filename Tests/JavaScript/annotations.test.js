@@ -403,3 +403,29 @@ test("sidebar messages preserve v1 records and keep Archive discovery in trusted
   assert.equal(afterDraft[0].style, "note");
 
 });
+
+
+test("Markdown export groups sources, follows page order, and keeps captured markup literal", () => {
+  const url = "https://example.com/article?edition=2#part";
+  const record = (overrides) => ({url, title: "Chapter [one]", anchor: {exact: "First", start: 0},
+    note: "", mark: "gold", style: "highlight", tags: ["reading"], updatedAt: "2026-12-27", ...overrides});
+  const records = [
+    record({anchor: {exact: "Later\n# heading", start: 40}, note: "**My note**\nSecond line"}),
+    record({url: "https://example.org", title: "", anchor: {exact: "Other", start: 1}}),
+    record({anchor: {exact: "First <img> & text", start: 2}})
+  ];
+  const original = JSON.stringify(records);
+  const result = A.exportMarkdown(records);
+  assert.equal(JSON.stringify(records), original);
+  assert.equal(result.match(/^## /gm).length, 2);
+  assert.ok(result.includes("## Chapter \\[one\\]"));
+  assert.ok(result.includes("Source: <" + url + ">"));
+  assert.ok(result.includes("> First \\<img\\> \\& text"));
+  assert.ok(result.includes("> Later\n> \\# heading"));
+  assert.ok(result.includes("**Note**\n\n> **My note**\n> Second line"));
+  assert.ok(result.indexOf("> First") < result.indexOf("> Later"));
+  assert.ok(result.indexOf("> Later") < result.indexOf("> Other"));
+  assert.ok(result.includes("Tags: reading"));
+  assert.ok(result.includes("Highlight · Gold"));
+  assert.equal(A.exportMarkdown([]), "# Thalamark annotations\n\nNo annotations.\n");
+});
