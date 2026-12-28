@@ -28,7 +28,8 @@ No accounts. No cloud sync. No telemetry.
 
 **Annotations**
 - Highlights, underlines, and dotted notes in 10 colors. Tap a swatch to set the color when creating, editing, or bulk-updating annotations.
-- Markdown notes, tags, search, bulk actions, and JSON / plain text export
+- Markdown notes, tags, search, bulk actions, and JSON / Markdown / plain text export
+- Markdown export groups annotations by source page in reading order, with source links, marks, tags, and notes.
 - Floating launcher (left- or right-handed) with a resizable drawer and automatic drafts
 - Conservative quote reattachment, plus local bookmarks, Share, Reading Mode, and Page Info
 

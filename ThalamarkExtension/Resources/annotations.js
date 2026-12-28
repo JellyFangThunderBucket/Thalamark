@@ -138,10 +138,52 @@ globalThis.AnnotationData = (() => {
     ].filter(Boolean).join("\n\n")).join("\n\n———\n\n");
   }
 
+
+  // Page titles, tags and captured text originate on the web. Render them as
+  // literal text rather than letting Markdown reinterpret their syntax.
+  function markdownLiteral(value) {
+    return String(value).replace(/[!-/:-@\x5b-\x60{-~]/g, "\\$&");
+  }
+
+  function markdownLine(value) {
+    return markdownLiteral(String(value).replace(/\s+/g, " ").trim());
+  }
+
+  function markdownQuote(value, literal = true) {
+    return String(value).replace(/\r\n?/g, "\n").split("\n")
+      .map(line => "> " + (literal ? markdownLiteral(line) : line)).join("\n");
+  }
+
+  function exportMarkdown(records) {
+    const pages = new Map();
+    for (const record of records) {
+      if (!pages.has(record.url)) pages.set(record.url, []);
+      pages.get(record.url).push(record);
+    }
+    const sections = ["# Thalamark annotations"];
+    if (!records.length) return sections[0] + "\n\nNo annotations.\n";
+    for (const [url, annotations] of pages) {
+      const title = annotations.find(record => record.title?.trim())?.title || url;
+      const safeURL = pageURL(url);
+      sections.push("## " + markdownLine(title), "Source: " + (safeURL ? "<" + safeURL + ">" : markdownLine(url)));
+      for (const record of [...annotations].sort((a, b) => a.anchor.start - b.anchor.start)) {
+        const details = [
+          styles[record.style ?? "highlight"],
+          marks[record.mark ?? "aqua"],
+          record.updatedAt ? "Updated: " + markdownLine(record.updatedAt) : "",
+          record.tags?.length ? "Tags: " + record.tags.map(markdownLine).join(", ") : ""
+        ].filter(Boolean).join(" · ");
+        sections.push(details, markdownQuote(record.anchor.exact));
+        if (record.note.trim()) sections.push("**Note**\n\n" + markdownQuote(record.note, false));
+      }
+    }
+    return sections.join("\n\n") + "\n";
+  }
+
   return {version, pagePrefix, sitePrefix, quoteLimit, noteLimit, contextLength, marks, markColors, highlightName, styles, composerStyles,
     handKey, draftKey, validHand, validCapture, tagLimit, tagLength, bulkLimit,
     pageURL, origin, validID, validAnchor, validNote, normalizeTags, changes, decodeBucket, anchors, searchText,
-    terms, matches, exportText};
+    terms, matches, exportText, exportMarkdown};
 })();
 
 if (typeof module !== "undefined") module.exports = globalThis.AnnotationData;
