@@ -30,6 +30,7 @@ No accounts. No cloud sync. No telemetry.
 - Highlights, underlines, and dotted notes in 10 colors. Tap a swatch to set the color when creating, editing, or bulk-updating annotations.
 - Markdown notes, tags, search, bulk actions, and JSON / Markdown / plain text export
 - Markdown export groups annotations by source page in reading order, with source links, marks, tags, and notes.
+- Optional Pixel theme with stepped reveals, pastel blue and ivory surfaces, and opt-in synthesized interface sounds (Settings → Theme).
 - Floating launcher (left- or right-handed) with a resizable drawer and automatic drafts
 - Conservative quote reattachment, plus local bookmarks, Share, Reading Mode, and Page Info
 
@@ -70,3 +71,4 @@ scripts/build-ipa.sh
 GitHub Actions builds for iOS Simulator, uploads `Thalamark-unsigned` (`Thalamark.ipa` + SHA-256 checksum), and attaches signed-ready release artifacts on version tags (`v*`).
 
 The name combines the Greek *thalamos* (inner chamber) with *mark*.
+

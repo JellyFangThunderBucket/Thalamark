@@ -1003,3 +1003,12 @@
     transition: none !important;
   }
 }
+
+
+:root[data-theme="pixel"][data-appearance="archive"] {
+  --arc-panel-radius: 0px;
+  --arc-shadow: 3px 3px 0 var(--solstice-structure);
+}
+:root[data-theme="pixel"] :is(.private-layer, .archive-image-preview) :is(button, input, select, textarea, .archive-card, .archive-chip) {
+  border-radius: 0;
+}

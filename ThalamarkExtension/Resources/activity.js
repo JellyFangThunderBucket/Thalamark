@@ -236,6 +236,24 @@ globalThis.Activity = (() => {
       :host, .thalamark-shell { --thalamark-rule: var(--solstice-structure); }
       .thalamark-rail button[aria-expanded="true"] { outline: 1px solid currentColor; outline-offset: -3px; }
     }
+    .thalamark-shell[data-theme="pixel"] :is(.thalamark-launcher, .thalamark-rail, .thalamark-drawer) {
+      border: 2px solid var(--solstice-structure);
+      border-radius: 0;
+      box-shadow: 3px 3px 0 color-mix(in srgb, var(--solstice-structure) 65%, transparent);
+    }
+    .thalamark-shell[data-theme="pixel"] .thalamark-rail button { border-radius: 0; }
+    .thalamark-shell[data-theme="pixel"] svg { stroke-linecap: square; stroke-linejoin: miter; }
+    .thalamark-shell[data-theme="pixel"] .thalamark-launcher { background: var(--solstice-primary); }
+    .thalamark-shell[data-theme="pixel"] .thalamark-launcher[aria-expanded="true"] { background: var(--solstice-active); }
+    @media (prefers-reduced-motion: no-preference) {
+      .thalamark-shell[data-theme="pixel"] .thalamark-drawer.is-open {
+        animation: thalamark-pixel-reveal 150ms steps(5, end);
+      }
+      @keyframes thalamark-pixel-reveal {
+        from { clip-path: inset(0 0 100% 0); }
+        to { clip-path: inset(0); }
+      }
+    }
   `;
 
   function icon(name) {
@@ -428,10 +446,11 @@ globalThis.Activity = (() => {
     };
   }
 
-  function create(drawer, {onSelect, onCollapse, beforeAction}) {
+  function create(drawer, {onSelect, onCollapse, beforeAction, allowFeedback = () => true}) {
     const shell = document.createElement("aside");
     shell.className = "thalamark-shell";
     shell.dataset.hand = "left";
+    const appearance = Solstice.watch(shell);
     shell.setAttribute("aria-label", "Thalamark");
     const rail = document.createElement("nav");
     rail.id = "thalamark-tools";
@@ -470,7 +489,12 @@ globalThis.Activity = (() => {
       button.setAttribute("aria-controls", drawer.id);
       button.setAttribute("aria-expanded", "false");
       button.addEventListener("pointerdown", protectSelection);
-      button.addEventListener("click", event => { if (event.isTrusted) onSelect(id); });
+      button.addEventListener("click", event => {
+        if (!event.isTrusted) return;
+        // Search can reveal a protected result: do not provide audible cues for it.
+        if (id !== "search" && allowFeedback()) Solstice.feedback(event, appearance(), activePanel === id);
+        onSelect(id);
+      });
       buttons.set(id, button);
       rail.append(button);
     }
@@ -544,6 +568,7 @@ globalThis.Activity = (() => {
     launch.addEventListener("pointerdown", protectSelection);
     launch.addEventListener("click", event => {
       if (!event.isTrusted) return;
+      if (allowFeedback()) Solstice.feedback(event, appearance(), expanded);
       if (expanded) collapseFromControl();
       else {
         expand(true);
@@ -614,3 +639,4 @@ globalThis.Activity = (() => {
 })();
 
 if (typeof module !== "undefined") module.exports = globalThis.Activity;
+

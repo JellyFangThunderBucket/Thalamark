@@ -10,7 +10,7 @@
   const P = PageTools;
   const panels = new Set(Object.keys(P.panels));
   const pageRequests = new Set(["ui.data", "ui.site", "ui.capture", "ui.create", "ui.reattach", "ui.page", "ui.bookmarks", "ui.bookmarkSave"]);
-  const mutations = new Set(["ui.site", "ui.hand", "ui.create", "ui.note", "ui.reattach", "ui.delete", "ui.bulk", "ui.bookmarkSave",
+  const mutations = new Set(["ui.site", "ui.hand", "ui.appearance", "ui.create", "ui.note", "ui.reattach", "ui.delete", "ui.bulk", "ui.bookmarkSave",
     "ui.bookmarkEdit", "ui.bookmarkDelete", "ui.rename", "ui.openArchive", "ui.consumeArchive"]);
   let pending = Promise.resolve();
 
@@ -197,7 +197,7 @@
     switch (message.type) {
       case "ui.data": {
         const settings = (ui.top ? message.panel : ui.site.panel) === "settings";
-        const stored = await browser.storage.local.get(settings ? [nameKey, A.handKey, ...(url ? [siteKey(url)] : [])] : null);
+        const stored = await browser.storage.local.get(settings ? [nameKey, A.handKey, "appearance:v1", ...(url ? [siteKey(url)] : [])] : null);
         const records = Object.entries(stored)
           .filter(([key]) => key.startsWith(A.pagePrefix))
           .flatMap(([key, bucket]) => A.decodeBucket(bucket, key.slice(A.pagePrefix.length)));
@@ -206,10 +206,17 @@
           url, resolved: ui.site?.resolved ?? {},
           archiveConfigured: settings ? validName(stored[nameKey]) : undefined,
           hand: settings && A.validHand(stored[A.handKey]) ? stored[A.handKey] : "left",
+          appearance: settings ? stored["appearance:v1"] : undefined,
           records: records.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
           drafts: Object.fromEntries(records.filter(({id}) => Object.hasOwn(stored, A.draftKey(id, true)))
             .map(({id}) => [id, stored[A.draftKey(id, true)]]))
         };
+      }
+      case "ui.appearance": {
+        if ((!ui.top && ui.site.panel !== "settings") || !["solstice", "pixel"].includes(message.theme) ||
+            typeof message.sound !== "boolean") return;
+        await browser.storage.local.set({"appearance:v1": {theme: message.theme, sound: message.sound}});
+        return {};
       }
       case "ui.hand":
         if ((!ui.top && ui.site.panel !== "settings") || !A.validHand(message.hand)) return;
@@ -413,3 +420,4 @@
     await openWorkspace("settings", id);
   });
 })();
+

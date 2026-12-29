@@ -285,3 +285,24 @@ a { overflow-wrap: anywhere; }
   button, input, textarea, summary { border-color: currentColor; }
   button[aria-pressed="true"], button[aria-expanded="true"], blockquote[data-mark] { outline: 1px solid currentColor; }
 }
+
+
+/* Optional retro skin, confined to the extension documents. */
+:root[data-theme="pixel"] { --rule: #8093aa; }
+:root[data-theme="pixel"] :is(button, select, input:not([type="radio"]):not([type="checkbox"]), textarea, .download) {
+  border-radius: 0;
+  border-width: 2px;
+  border-color: var(--solstice-structure);
+}
+:root[data-theme="pixel"] :is(button, .download) {
+  box-shadow: 2px 2px 0 var(--solstice-structure);
+  font-weight: 600;
+}
+:root[data-theme="pixel"] button:active { box-shadow: none; background: var(--solstice-active); }
+:root[data-theme="pixel"] :is(.bulk-fields, .warning, .swatch, .swatch-dot, .passage-preview blockquote) { border-radius: 0; }
+:root[data-theme="pixel"] h1 {
+  padding: .42rem .5rem;
+  background: var(--solstice-primary);
+  border: 2px solid var(--solstice-structure);
+  letter-spacing: .01em;
+}
