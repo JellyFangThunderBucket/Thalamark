@@ -5,6 +5,7 @@
   const panelURL = browser.runtime.getURL("panel.html");
   const workspaceURL = browser.runtime.getURL("workspace.html");
   const nameKey = "archive-discovery:v1";
+  const appearanceKey = "appearance:v1";
   const defaultName = "Private Archive";
   const launchPrefix = "archive-launch:v1:";
   const P = PageTools;
@@ -197,7 +198,7 @@
     switch (message.type) {
       case "ui.data": {
         const settings = (ui.top ? message.panel : ui.site.panel) === "settings";
-        const stored = await browser.storage.local.get(settings ? [nameKey, A.handKey, "appearance:v1", ...(url ? [siteKey(url)] : [])] : null);
+        const stored = await browser.storage.local.get(settings ? [nameKey, A.handKey, appearanceKey, ...(url ? [siteKey(url)] : [])] : null);
         const records = Object.entries(stored)
           .filter(([key]) => key.startsWith(A.pagePrefix))
           .flatMap(([key, bucket]) => A.decodeBucket(bucket, key.slice(A.pagePrefix.length)));
@@ -206,7 +207,7 @@
           url, resolved: ui.site?.resolved ?? {},
           archiveConfigured: settings ? validName(stored[nameKey]) : undefined,
           hand: settings && A.validHand(stored[A.handKey]) ? stored[A.handKey] : "left",
-          appearance: settings ? stored["appearance:v1"] : undefined,
+          appearance: settings ? stored[appearanceKey] : undefined,
           records: records.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
           drafts: Object.fromEntries(records.filter(({id}) => Object.hasOwn(stored, A.draftKey(id, true)))
             .map(({id}) => [id, stored[A.draftKey(id, true)]]))
@@ -215,7 +216,7 @@
       case "ui.appearance": {
         if ((!ui.top && ui.site.panel !== "settings") || !["solstice", "pixel"].includes(message.theme) ||
             typeof message.sound !== "boolean") return;
-        await browser.storage.local.set({"appearance:v1": {theme: message.theme, sound: message.sound}});
+        await browser.storage.local.set({[appearanceKey]: {theme: message.theme, sound: message.sound}});
         return {};
       }
       case "ui.hand":
@@ -420,4 +421,3 @@
     await openWorkspace("settings", id);
   });
 })();
-

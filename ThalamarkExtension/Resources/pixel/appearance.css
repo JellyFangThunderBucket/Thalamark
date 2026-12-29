@@ -1,0 +1,105 @@
+@font-face {
+  font-family: "Pixelify Sans";
+  src: url("pixelify-sans.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+}
+
+:root[data-theme="pixel"] {
+  --pixel-ink: var(--solstice-structure);
+  --pixel-edge: 2px solid var(--pixel-ink);
+  --pixel-shadow: 3px 3px 0 var(--pixel-ink);
+  --pixel-title: "Pixelify Sans", ui-monospace, monospace;
+  --rule: color-mix(in srgb, var(--pixel-ink) 42%, var(--solstice-paper));
+}
+
+:where([data-theme="pixel"]) :is(.drawer-body > h1, .archive-heading-row h1, .private-brand-title, .private-drawer-header h2, .private-sheet-header h2) {
+  font-family: var(--pixel-title);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+:where([data-theme="pixel"]) .drawer-body > h1 {
+  margin: 0 0 .65rem;
+  padding: 0 .45rem .35rem;
+  border: var(--pixel-edge);
+  background: var(--solstice-primary);
+  box-shadow: var(--pixel-shadow);
+  font-size: 1.4rem;
+  overflow-wrap: anywhere;
+}
+
+:where([data-theme="pixel"]) :is(.drawer-body > h1, .archive-canvas-head)::before {
+  content: "";
+  display: block;
+  min-inline-size: 0;
+  background: #26395e url("dusk.png") center 53% / cover no-repeat;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+:where([data-theme="pixel"]) .drawer-body > h1::before {
+  block-size: 42px;
+  margin: 0 -.45rem .35rem;
+  border-block-end: var(--pixel-edge);
+}
+
+[data-theme="pixel"] .drawer-body :is(button, select, input:not([type="radio"]):not([type="checkbox"]), textarea, .download) {
+  border: var(--pixel-edge);
+  border-radius: 0;
+}
+
+[data-theme="pixel"] .drawer-body :is(button, .download) {
+  box-shadow: 2px 2px 0 var(--pixel-ink);
+  font-weight: 600;
+}
+
+[data-theme="pixel"] .drawer-body :is(.passage-toggle, .use-selection) {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+[data-theme="pixel"] :is(.drawer-body, .private-layer) :is(button, .download):active {
+  box-shadow: none;
+  background: var(--solstice-active);
+}
+
+[data-theme="pixel"] .drawer-body :is(.bulk-fields, .warning, .swatch, .swatch-dot, .passage-preview blockquote) {
+  border-radius: 0;
+}
+
+[data-theme="pixel"] .drawer-body :is(input, select, textarea, button, summary):focus-visible {
+  outline-style: dashed;
+}
+
+:root[data-theme="pixel"][data-appearance="archive"] {
+  --arc-panel-radius: 0px;
+  --arc-shadow: var(--pixel-shadow);
+}
+
+[data-theme="pixel"] .archive-canvas-head { flex-wrap: wrap; }
+[data-theme="pixel"] .archive-canvas-head::before {
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  block-size: clamp(44px, 12vw, 76px);
+  border: var(--pixel-edge);
+  box-shadow: var(--pixel-shadow);
+  margin-block-end: 5px;
+}
+
+[data-theme="pixel"] :is(.private-layer, .archive-image-preview) :is(button, input, select, textarea, .archive-view-switch, .archive-session-strip, .private-toast, .archive-entry-badge, .warning) {
+  border-radius: 0;
+}
+
+[data-theme="pixel"] :is(.private-drawer, .private-sheet, .private-dot-popover, .archive-card, .archive-list, .archive-empty, .private-drawer-trigger) {
+  border: var(--pixel-edge);
+  box-shadow: var(--pixel-shadow);
+}
+
+[data-theme="pixel"] :is(.private-drawer-row[aria-current="page"], .archive-chip[aria-pressed="true"]) {
+  box-shadow: inset 3px 0 0 var(--pixel-ink);
+}
+
+[data-theme="pixel"] .private-layer[data-hand="right"] .private-drawer-row[aria-current="page"] {
+  box-shadow: inset -3px 0 0 var(--pixel-ink);
+}

@@ -236,15 +236,18 @@ globalThis.Activity = (() => {
       :host, .thalamark-shell { --thalamark-rule: var(--solstice-structure); }
       .thalamark-rail button[aria-expanded="true"] { outline: 1px solid currentColor; outline-offset: -3px; }
     }
+    .thalamark-shell[data-theme="pixel"] { --pixel-edge-offset: 3px; }
+    .thalamark-shell[data-theme="pixel"][data-hand="right"] { --pixel-edge-offset: -3px; }
     .thalamark-shell[data-theme="pixel"] :is(.thalamark-launcher, .thalamark-rail, .thalamark-drawer) {
       border: 2px solid var(--solstice-structure);
       border-radius: 0;
-      box-shadow: 3px 3px 0 color-mix(in srgb, var(--solstice-structure) 65%, transparent);
+      box-shadow: var(--pixel-edge-offset) 3px 0 var(--solstice-structure);
     }
     .thalamark-shell[data-theme="pixel"] .thalamark-rail button { border-radius: 0; }
     .thalamark-shell[data-theme="pixel"] svg { stroke-linecap: square; stroke-linejoin: miter; }
     .thalamark-shell[data-theme="pixel"] .thalamark-launcher { background: var(--solstice-primary); }
     .thalamark-shell[data-theme="pixel"] .thalamark-launcher[aria-expanded="true"] { background: var(--solstice-active); }
+    .thalamark-shell[data-theme="pixel"] .thalamark-launcher:active { box-shadow: none; }
     @media (prefers-reduced-motion: no-preference) {
       .thalamark-shell[data-theme="pixel"] .thalamark-drawer.is-open {
         animation: thalamark-pixel-reveal 150ms steps(5, end);
@@ -639,4 +642,3 @@ globalThis.Activity = (() => {
 })();
 
 if (typeof module !== "undefined") module.exports = globalThis.Activity;
-

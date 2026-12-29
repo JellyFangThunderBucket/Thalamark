@@ -126,6 +126,7 @@ globalThis.ThalamarkUI = (() => {
     let hand;
     let theme;
     let sound;
+    let soundRow;
     let siteControls;
     let archiveSetup;
     let lookupTimer;
@@ -141,6 +142,13 @@ globalThis.ThalamarkUI = (() => {
       return run(report, task).finally(() => { busy = false; });
     }
 
+    function showAppearance(value) {
+      const appearance = Solstice.normalize(value);
+      theme.value = appearance.theme;
+      sound.checked = appearance.sound;
+      soundRow.hidden = appearance.theme !== "pixel";
+    }
+
     async function refresh() {
       const requested = ++revision;
       const latest = await request("ui.data", {panel});
@@ -149,9 +157,7 @@ globalThis.ThalamarkUI = (() => {
       if (panel === "settings") {
         hand.value = latest.hand;
         hand.disabled = false;
-        const appearance = Solstice.normalize(latest.appearance);
-        theme.value = appearance.theme;
-        sound.checked = appearance.sound;
+        showAppearance(latest.appearance);
         theme.disabled = sound.disabled = false;
         drawSite();
         drawArchiveSetup();
@@ -188,6 +194,7 @@ globalThis.ThalamarkUI = (() => {
           } else {
             const protectedFile = button(undefined, () => openProtected(value));
             protectedFile.className = "private-entry primary";
+            protectedFile.dataset.quiet = "";
             protectedFile.setAttribute("aria-label", value + " · Protected file");
             protectedFile.append(element("span", value), element("small", "Protected file"));
             archiveMatch.append(protectedFile);
@@ -589,6 +596,7 @@ globalThis.ThalamarkUI = (() => {
     } else {
       siteControls = element("div");
       archiveSetup = element("div");
+      archiveSetup.dataset.quiet = "";
       if (embedded) archiveSetup.className = "archive-setup-slot";
       hand = AnnotationComposer.choice(ThalamarkUI, {left: "Left-handed", right: "Right-handed"}, "left", "Launcher position");
       hand.disabled = true;
@@ -605,21 +613,31 @@ globalThis.ThalamarkUI = (() => {
       }));
       theme = AnnotationComposer.choice(ThalamarkUI, {solstice: "Solstice", pixel: "Pixel"}, "solstice", "Theme");
       sound = input("checkbox");
+      sound.dataset.quiet = "";
+      soundRow = label("Pixel click sounds", sound);
+      soundRow.hidden = true;
+      const appearanceSettings = element("fieldset");
+      appearanceSettings.className = "appearance-settings";
+      appearanceSettings.append(element("legend", "Appearance"), label("Theme", theme), soundRow);
       theme.disabled = sound.disabled = true;
       function saveAppearance(event) {
-        if (!event.isTrusted) return;
+        if (!event.isTrusted || !data) return;
         const previous = Solstice.normalize(data.appearance);
+        if (busy) {
+          showAppearance(previous);
+          return;
+        }
         const next = {theme: theme.value, sound: sound.checked};
-        if (next.sound && !previous.sound) Solstice.feedback(event, next);
+        if (event.target === sound && next.sound) Solstice.feedback(event, next);
         return act(async () => {
           theme.disabled = sound.disabled = true;
           try {
             await request("ui.appearance", next);
             data.appearance = next;
+            showAppearance(next);
             return "Appearance saved.";
           } catch (error) {
-            theme.value = previous.theme;
-            sound.checked = previous.sound;
+            showAppearance(previous);
             throw error;
           } finally { theme.disabled = sound.disabled = false; }
         });
@@ -635,7 +653,7 @@ globalThis.ThalamarkUI = (() => {
       privacy.append(element("summary", "Privacy and storage"),
         element("p", "Annotations and bookmarks live in this Safari profile. Anyone with access to the profile can read them. Copies and exports are plaintext."),
         element("p", "Thalamark uses no accounts, sync, or telemetry. Access to Safari and the device is part of your privacy boundary."));
-      controls.append(label("Launcher position", hand), label("Theme", theme), label("Pixel interface sounds", sound), siteControls, other, privacy, archiveSetup);
+      controls.append(label("Launcher position", hand), appearanceSettings, siteControls, other, privacy, archiveSetup);
     }
 
     function watch(changes, area) {
@@ -644,11 +662,9 @@ globalThis.ThalamarkUI = (() => {
       if (hand && data && Object.hasOwn(changes, A.handKey)) {
         data.hand = hand.value = A.validHand(changes[A.handKey].newValue) ? changes[A.handKey].newValue : "left";
       }
-      if (theme && data && Object.hasOwn(changes, "appearance:v1")) {
-        const appearance = Solstice.normalize(changes["appearance:v1"].newValue);
-        data.appearance = appearance;
-        theme.value = appearance.theme;
-        sound.checked = appearance.sound;
+      if (theme && data && Object.hasOwn(changes, Solstice.themeKey)) {
+        data.appearance = changes[Solstice.themeKey].newValue;
+        showAppearance(data.appearance);
       }
       if (panel === "search" && configurationChanged) findArchive();
       const updates = panel === "settings" ? [] : Object.entries(changes).filter(([key]) => key.startsWith(A.pagePrefix));
@@ -685,4 +701,3 @@ globalThis.ThalamarkUI = (() => {
 
   return {element, button, status, label, input, paintMark, observePassages, passagePreview, run, client, mount};
 })();
-

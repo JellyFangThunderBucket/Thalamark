@@ -9,14 +9,13 @@ globalThis.Solstice = (() => {
     important: "#FF8811"
   };
   const declarations = Object.entries(tokens).map(([name, value]) => "--solstice-" + name + ": " + value + ";").join(" ");
-  function apply(root) {
-    for (const [name, value] of Object.entries(tokens)) root.style.setProperty("--solstice-" + name, value);
-  }
   const themeKey = "appearance:v1";
   const pixel = Object.freeze({
     structure: "#344B68", paper: "#FFF6E5", active: "#C4DCED",
     primary: "#B2C8EE", important: "#E7ACA0"
   });
+  const clickControls = "button, summary, input[type=radio], input[type=checkbox], a.download";
+
   function normalize(value) {
     return {theme: value?.theme === "pixel" ? "pixel" : "solstice", sound: value?.sound === true};
   }
@@ -41,29 +40,68 @@ globalThis.Solstice = (() => {
     }).catch(() => {});
     return () => preference;
   }
+
   let audio;
+  let lastClick = -Infinity;
+
+  function playClick(context, closing) {
+    const start = context.currentTime;
+    const oscillator = context.createOscillator();
+    const filter = context.createBiquadFilter();
+    const gain = context.createGain();
+    oscillator.type = "square";
+    oscillator.frequency.setValueAtTime(closing ? 630 : 410, start);
+    oscillator.frequency.setValueAtTime(closing ? 390 : 590, start + .017);
+    filter.type = "lowpass";
+    filter.frequency.value = 1700;
+    gain.gain.setValueAtTime(.0001, start);
+    gain.gain.exponentialRampToValueAtTime(.046, start + .004);
+    gain.gain.exponentialRampToValueAtTime(.0001, start + .065);
+    oscillator.connect(filter);
+    filter.connect(gain);
+    gain.connect(context.destination);
+    oscillator.onended = () => {
+      oscillator.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+    };
+    oscillator.start(start);
+    oscillator.stop(start + .068);
+  }
+
   function feedback(event, preference, closing = false) {
     if (!event.isTrusted || preference.theme !== "pixel" || !preference.sound) return;
+    const Audio = globalThis.AudioContext ?? globalThis.webkitAudioContext;
+    const pressed = performance.now();
+    if (!Audio || pressed - lastClick < 40) return;
     try {
-      const Audio = globalThis.AudioContext ?? globalThis.webkitAudioContext;
-      if (!Audio) return;
-      audio ??= new Audio();
-      if (audio.state === "closed") audio = new Audio();
-      // Start only from the trusted tap; no network, recordings, or hidden state.
-      if (audio.state !== "running") audio.resume().catch(() => {});
-      const now = audio.currentTime, oscillator = audio.createOscillator(), gain = audio.createGain();
-      oscillator.type = "sine";
-      oscillator.frequency.setValueAtTime(closing ? 740 : 340, now);
-      oscillator.frequency.exponentialRampToValueAtTime(closing ? 290 : 900, now + .065);
-      gain.gain.setValueAtTime(.0001, now);
-      gain.gain.exponentialRampToValueAtTime(.055, now + .009);
-      gain.gain.exponentialRampToValueAtTime(.0001, now + .12);
-      oscillator.connect(gain);
-      gain.connect(audio.destination);
-      oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
-      oscillator.start(now); oscillator.stop(now + .13);
+      if (!audio || audio.state === "closed") audio = new Audio();
+      const context = audio;
+      lastClick = pressed;
+      if (context.state === "running") playClick(context, closing);
+      else context.resume().then(() => {
+        // A suspended context can resume later. Drop stale clicks instead of queuing them.
+        if (audio === context && context.state === "running" && performance.now() - pressed < 180) playClick(context, closing);
+      }).catch(() => {});
     } catch { /* Feedback must never interfere with controls. */ }
   }
-  return {tokens: Object.freeze(tokens), declarations, apply, themeKey, normalize, watch, feedback};
-})();
 
+  function bindFeedback(surface, preference, allowed = () => true) {
+    function activate(event, selector) {
+      if (!event.isTrusted || !allowed()) return;
+      const control = event.target?.closest?.(selector);
+      if (!control || !surface.contains(control) || control.matches(":disabled, [aria-disabled=true]") || control.closest("[data-quiet]")) return;
+      feedback(event, preference());
+    }
+    surface.addEventListener("click", event => activate(event, clickControls), true);
+    surface.addEventListener("change", event => activate(event, "select"), true);
+  }
+
+  globalThis.addEventListener?.("pagehide", () => {
+    const context = audio;
+    audio = undefined;
+    if (context && context.state !== "closed") context.close().catch(() => {});
+  });
+
+  return {tokens: Object.freeze(tokens), declarations, themeKey, normalize, watch, feedback, bindFeedback};
+})();

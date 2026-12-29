@@ -2,7 +2,7 @@
 
 (() => {
   if (window !== window.top) return;
-  Solstice.watch(document.documentElement);
+  const appearance = Solstice.watch(document.documentElement);
   const root = document.getElementById("workspace");
   const [route, value] = location.hash.slice(1).split("/");
   const source = Object.hasOwn(Activity.panels, route) && /^\d+$/.test(value ?? "") ? Number(value) : undefined;
@@ -10,7 +10,9 @@
   const drawer = document.createElement("main");
   drawer.id = "thalamark-drawer";
   drawer.className = "drawer-body";
-  const activity = Activity.create(drawer, {onSelect: select, onCollapse: () => show(null), allowFeedback: () => current !== "archive"});
+  const allowFeedback = () => current !== "archive";
+  Solstice.bindFeedback(drawer, appearance, allowFeedback);
+  const activity = Activity.create(drawer, {onSelect: select, onCollapse: () => show(null), allowFeedback});
   const navigation = PrivateNavigation.create(root);
   Activity.styles(document);
   Activity.fit(root, activity.resize);
@@ -98,4 +100,3 @@
     show(Object.hasOwn(Activity.panels, route) ? route : "search");
   }
 })();
-
