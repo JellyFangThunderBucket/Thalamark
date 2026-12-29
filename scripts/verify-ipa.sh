@@ -51,7 +51,8 @@ done
 [[ $(plist "$extension" NSExtension:NSExtensionPrincipalClass) == ThalamarkExtension.SafariWebExtensionHandler ]]
 for resource in manifest.json annotations.js annotation-drafts.js annotation-composer.js anchors.js activity.js background.js content.js highlight.css \
   panel.html panel.js workspace.html workspace.js ui.css ui.js note-markdown.js page-tools.js tools-ui.js private-navigation.js \
-  archive-ui.js archive-images.js archive.css solstice.js vault-crypto.js vault-db.js vault-catalog.js vault.js; do
+  archive-ui.js archive-images.js archive.css solstice.js vault-crypto.js vault-db.js vault-catalog.js vault.js \
+  pixel/appearance.css pixel/dusk.png pixel/pixelify-sans.woff2 pixel/OFL.txt; do
   [[ -s "$extension/$resource" ]]
 done
 node - "$extension/manifest.json" "$(plist "$app" CFBundleShortVersionString)" <<'JS'

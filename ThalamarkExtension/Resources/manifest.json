@@ -29,6 +29,6 @@
     "matches": ["http://*/*", "https://*/*"]
   }],
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'; img-src 'self' blob:; base-uri 'none'; form-action 'none'"
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'; img-src 'self' blob:; font-src 'self'; base-uri 'none'; form-action 'none'"
   }
 }

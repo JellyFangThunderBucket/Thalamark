@@ -30,6 +30,7 @@ No accounts. No cloud sync. No telemetry.
 - Highlights, underlines, and dotted notes in 10 colors. Tap a swatch to set the color when creating, editing, or bulk-updating annotations.
 - Markdown notes, tags, search, bulk actions, and JSON / Markdown / plain text export
 - Markdown export groups annotations by source page in reading order, with source links, marks, tags, and notes.
+- Optional Pixel theme with pixel-art headers, blocky controls, and short arcade clicks that play on ordinary Thalamark controls when enabled.
 - Floating launcher (left- or right-handed) with a resizable drawer and automatic drafts
 - Conservative quote reattachment, plus local bookmarks, Share, Reading Mode, and Page Info
 
@@ -48,6 +49,8 @@ No accounts. No cloud sync. No telemetry.
 4. Open **Settings** to enable annotations for that site, then select text to annotate.
 
 To open the Archive, open **Search**, type the exact Archive name (default `Private Archive`), select the protected result, and unlock with your passphrase.
+
+In Thalamark’s **Settings → Appearance**, choose **Pixel** under **Theme**. Turn on **Pixel click sounds** to hear a short preview and enable sounds on ordinary controls. Archive discovery, unlock, and the private workspace stay quiet. The theme artwork and display font work offline.
 
 > [!NOTE]
 > Everything stays on your device. There is no passphrase recovery, and clearing Safari extension data or losing your passphrase permanently prevents access to the Archive. Downloaded exports and regular annotations are plaintext.

@@ -142,6 +142,7 @@ test("sidebar messages preserve v1 records and keep Archive discovery in trusted
   const panelURL = "safari-web-extension://test/panel.html";
   const opened = [];
   const forwarded = [];
+  let sourcePanel = "search";
   let fail = false;
   let calls;
   let waitForSource = false;
@@ -161,7 +162,7 @@ test("sidebar messages preserve v1 records and keep Archive discovery in trusted
           if (id !== 1) throw Error("No content script");
           if (message.type === "ui.context" && (!message.token || message.token === token)) {
             if (waitForSource) return new Promise(resolve => { finishSource = resolve; });
-            return {url, panel: "search", resolved: {}};
+            return {url, panel: sourcePanel, resolved: {}};
           }
           if (message.type === "ui.deleted" && waitForDeletion) {
             return new Promise(resolve => { finishDeletions.push(resolve); });
@@ -258,6 +259,18 @@ test("sidebar messages preserve v1 records and keep Archive discovery in trusted
   const customName = "Reading Room";
   const readSettings = {type: "ui.data", source, panel: "settings"};
   const checkName = {type: "ui.checkArchiveName", source, token, name: customName};
+  const appearance = {type: "ui.appearance", source, token, theme: "pixel", sound: true};
+  assert.ok((await dispatch(appearance, page)).error);
+  assert.ok((await dispatch({...appearance, panel: "settings"}, frame)).error);
+  sourcePanel = "settings";
+  assert.ok((await dispatch({...appearance, sound: "true"}, frame)).error);
+  assert.ok((await dispatch({...appearance, theme: "unknown"}, frame)).error);
+  assert.equal(storage["appearance:v1"], undefined);
+  assert.equal((await dispatch(appearance, frame)).error, undefined);
+  assert.deepEqual(storage["appearance:v1"], {theme: "pixel", sound: true});
+  sourcePanel = "search";
+  assert.equal((await dispatch({...readSettings, token}, frame)).appearance, undefined);
+  assert.deepEqual((await dispatch(readSettings, workspace)).appearance, {theme: "pixel", sound: true});
   assert.equal((await dispatch(readSettings, workspace)).archiveConfigured, false);
   assert.ok((await dispatch(checkName, page)).error);
   assert.ok((await dispatch({type: "ui.rename", source, token, name: customName}, frame)).error);

@@ -285,3 +285,7 @@ a { overflow-wrap: anywhere; }
   button, input, textarea, summary { border-color: currentColor; }
   button[aria-pressed="true"], button[aria-expanded="true"], blockquote[data-mark] { outline: 1px solid currentColor; }
 }
+
+
+.appearance-settings { margin-block: .55rem; }
+.appearance-settings > legend { padding: 0; font-weight: 650; }
