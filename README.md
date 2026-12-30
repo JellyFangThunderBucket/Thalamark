@@ -6,7 +6,7 @@
 
 ## Get Thalamark for iOS 18+
 
-**[Download the v0.8.0 build from Actions](https://github.com/JellyFangThunderBucket/Thalamark/actions/runs/52457338870)** · Sign in to GitHub and download the **Thalamark-unsigned** artifact. It contains the device IPA and its SHA-256 checksum.
+**[Download the unsigned IPA](https://github.com/JellyFangThunderBucket/Thalamark/releases/latest)** · The release includes the device IPA and its SHA-256 checksum.
 
 The [v0.2.0 release](https://github.com/JellyFangThunderBucket/Thalamark/releases/tag/v0.2.0) is for anyone who needs to export files from the old native Archive before upgrading. Export first, then use **Import native transfer** in the Safari Archive.
 
