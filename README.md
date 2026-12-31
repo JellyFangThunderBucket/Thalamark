@@ -1,5 +1,14 @@
-<img src="Thalamark.png" width="120" alt="Thalamark">
+<p align="center">
+  <img src="./Thalamark.png" width="120" alt="Thalamark">
+</p>
 
+<p align="center">
+  <a href="https://github.com/JellyFangThunderBucket/Thalamark/releases/latest"><img src="https://img.shields.io/github/v/release/JellyFangThunderBucket/Thalamark?style=flat-square&color=392F5A"></a>
+  <img src="https://img.shields.io/badge/iOS-18%2B-392F5A?style=flat-square&logo=apple">
+  <img src="https://img.shields.io/badge/Safari-Extension-9DD9D2?style=flat-square&logo=safari">
+  <img src="https://img.shields.io/badge/Privacy-Local--First-F4D06F?style=flat-square">
+  <img src="https://img.shields.io/badge/Archive-Encrypted-392F5A?style=flat-square">
+</p>
 # Thalamark
 
 **Highlight, underline, and take notes on webpages in Safari.** Search and export your annotations, or keep files in a separate passphrase-protected Archive. Your data stays on your device.
