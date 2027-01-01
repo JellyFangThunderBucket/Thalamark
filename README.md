@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/JellyFangThunderBucket/Thalamark/releases/latest"><img src="https://img.shields.io/github/v/release/JellyFangThunderBucket/Thalamark?style=flat-square&color=392F5A"></a>
+  <a href="https://github.com/JellyFangThunderBucket/Thalamark/releases/https://github.com/JellyFangThunderBucket/Thalamark/releases/download/v0.8.0/Thalamark.ipa"><img src="https://img.shields.io/github/v/release/JellyFangThunderBucket/Thalamark?style=flat-square&color=392F5A"></a>
   <img src="https://img.shields.io/badge/iOS-18%2B-392F5A?style=flat-square&logo=apple">
   <img src="https://img.shields.io/badge/Safari-Extension-9DD9D2?style=flat-square&logo=safari">
   <img src="https://img.shields.io/badge/Privacy-Local--First-F4D06F?style=flat-square">
