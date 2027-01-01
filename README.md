@@ -9,7 +9,14 @@
   <img src="https://img.shields.io/badge/Privacy-Local--First-F4D06F?style=flat-square">
   <img src="https://img.shields.io/badge/Archive-Encrypted-392F5A?style=flat-square">
 </p>
-
+<p align="center">
+  <img src="img1.HEIC" width="15%">
+  <img src="img2.HEIC" width="15%">
+  <img src="img3.HEIC" width="15%">
+  <img src="img4.HEIC" width="15%">
+  <img src="img6.HEIC" width="15%">
+  <img src="img7.HEIC" width="15%">
+</p>
 # Thalamark
 
 **Highlight, underline, and take notes on webpages in Safari.** Search and export your annotations, or keep files in a separate passphrase-protected Archive. Your data stays on your device.
